@@ -26,11 +26,15 @@ public sealed class ConfigStore
     private string CurrentPath => Path.Combine(_baseDirectory, "current.txt");
     private string SettingsPath => Path.Combine(_baseDirectory, "settings.txt");
 
+    private bool _readFailed;
     public ConfigLoadResult Load()
     {
         Directory.CreateDirectory(_baseDirectory);
         if (File.Exists(ConfigPath))
-            return new ConfigLoadResult(ReadJson(ConfigPath), false);
+        {
+            try {return new ConfigLoadResult(ReadJson(ConfigPath), false);}
+            catch { _readFailed=true; throw; }
+        }
 
         if (File.Exists(PreviousConfigPath))
             return new ConfigLoadResult(ReadJson(PreviousConfigPath), true,
@@ -44,13 +48,15 @@ public sealed class ConfigStore
 
     public void Save(AppConfig config)
     {
+        if (_readFailed) throw new IOException("原配置无法读取，已阻止覆盖，请先恢复备份。");
         Normalize(config);
         foreach (var account in config.Accounts)
             account.ProtectedPassword = Protect(account.Password);
 
         var temporary = ConfigPath + ".tmp";
         File.WriteAllText(temporary, JsonSerializer.Serialize(config, JsonOptions), new UTF8Encoding(false));
-        File.Move(temporary, ConfigPath, true);
+        if(File.Exists(ConfigPath)) File.Replace(temporary, ConfigPath, ConfigPath+".bak");
+        else File.Move(temporary, ConfigPath);
     }
 
     private static AppConfig ReadJson(string path)
@@ -153,6 +159,9 @@ public sealed class ConfigStore
     private static void Normalize(AppConfig config)
     {
         config.Settings.IntervalSeconds = Math.Clamp(config.Settings.IntervalSeconds, 5, 300);
+        config.Settings.PanelOpacity = Math.Clamp(config.Settings.PanelOpacity, AppSettings.MinPanelOpacity, AppSettings.MaxPanelOpacity);
+        if (config.Settings.Campus is not ("Dushu" or "Tianci" or "Yangcheng" or "Future"))
+            config.Settings.Campus = "Dushu";
         config.Settings.Gateway = config.Settings.Gateway.Trim();
         config.Accounts = config.Accounts
             .Where(a => !string.IsNullOrWhiteSpace(a.Username))

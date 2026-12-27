@@ -35,21 +35,16 @@ internal sealed class TrayIconHost : IDisposable
         Action toggleHotspot,
         Action togglePause,
         Action openLog,
+        Action settings,
+        Func<TrayState> state,
         Action exit)
     {
         Forms.NotifyIcon? icon = null;
         Forms.ContextMenuStrip? menu = null;
         try
         {
-            menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
-            menu.Items.Add("打开 SudaLink", null, (_, _) => show());
-            menu.Items.Add("立即连接", null, (_, _) => connectNow());
-            menu.Items.Add("开启 / 关闭热点", null, (_, _) => toggleHotspot());
-            menu.Items.Add("暂停 / 恢复自动重连", null, (_, _) => togglePause());
-            menu.Items.Add(new Forms.ToolStripSeparator());
-            menu.Items.Add("查看运行日志", null, (_, _) => openLog());
-            menu.Items.Add("退出 SudaLink", null, (_, _) => exit());
-
+            menu = new TrayMenu(show, connectNow, togglePause, toggleHotspot, openLog, settings, exit,
+                state, () => icon?.Text ?? "SudaLink");
             icon = new Forms.NotifyIcon
             {
                 Text = "SudaLink",

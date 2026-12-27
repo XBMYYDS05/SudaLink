@@ -36,3 +36,8 @@ dist-*/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# 旧版配置及其备份
+campusnet.json
+campusnet.json.*
+accounts.txt.*

@@ -8,7 +8,13 @@ public sealed class NetworkMonitor : IDisposable
     private readonly SemaphoreSlim _configLock = new(1, 1);
     private AppConfig _config;
     private Task? _worker;
-    private bool _forceLogin;
+    private int _forceLogin;
+    private string? _pending, _session, _gateway;
+    private bool _confirmed;
+    private int _signedOut;
+    private string? _retrySame;
+    private static AppConfig Snapshot(AppConfig c) => new() { Accounts=c.Accounts.Select(x=>x.Clone()).ToList(),CurrentAccountId=c.CurrentAccountId, Settings=c.Settings.Clone() };
+
     private bool _paused;
     private int _failureCount;
     private ConnectionStatus? _lastStatus;
@@ -17,7 +23,7 @@ public sealed class NetworkMonitor : IDisposable
 
     public NetworkMonitor(AppConfig config, PortalAuthenticator authenticator)
     {
-        _config = config;
+        _config = Snapshot(config);
         _authenticator = authenticator;
     }
 
@@ -35,15 +41,17 @@ public sealed class NetworkMonitor : IDisposable
 
     public void UpdateConfig(AppConfig config)
     {
+        var old=_config.Settings;
+        var changed=old.IntervalSeconds!=config.Settings.IntervalSeconds || old.Gateway!=config.Settings.Gateway || old.AutoReconnect!=config.Settings.AutoReconnect;
         _configLock.Wait();
-        try { _config = config; }
+        try { _config = Snapshot(config); }
         finally { _configLock.Release(); }
-        Wake();
+        if(changed) Wake();
     }
 
     public void ConnectNow()
     {
-        _forceLogin = true;
+        Interlocked.Exchange(ref _forceLogin,1);
         _paused = false;
         Wake();
     }
@@ -56,8 +64,7 @@ public sealed class NetworkMonitor : IDisposable
 
     public void Wake()
     {
-        if (_wake.CurrentCount == 0)
-            _wake.Release();
+        try { _wake.Release(); } catch (SemaphoreFullException) { }
     }
 
     private async Task RunAsync()
@@ -68,8 +75,8 @@ public sealed class NetworkMonitor : IDisposable
             try
             {
                 var config = await GetConfigAsync();
-                var force = _forceLogin;
-                _forceLogin = false;
+                var force = Interlocked.Exchange(ref _forceLogin,0)==1;
+                if(_gateway!=config.Settings.Gateway){_pending=_session=_retrySame=null;_gateway=config.Settings.Gateway;}
 
                 if (_paused)
                 {
@@ -80,13 +87,16 @@ public sealed class NetworkMonitor : IDisposable
                 else
                 {
                     // 已联网时不必反复提示“检测中”，避免状态文案闪烁
-                    if (_lastStatus != ConnectionStatus.Online)
+                    if (_pending is null && _lastStatus != ConnectionStatus.Online)
                         Publish(new NetworkSnapshot(ConnectionStatus.Checking, "正在检测网络连接", DateTime.Now));
-                    var online = await _authenticator.CheckInternetAsync(_cancellation.Token);                    if (online)
+                    var online = await _authenticator.CheckInternetAsync(_cancellation.Token);
+                    if (online)
                     {
+                        if (_pending!=null) _session=_pending;
+                        _pending=_retrySame=null;
                         _failureCount = 0;
                         Publish(new NetworkSnapshot(ConnectionStatus.Online, "网络连接正常", DateTime.Now,
-                            config.CurrentAccount?.Username));
+                            _session));
                         if (!_wasOnline && config.Settings.AutoHotspot)
                         {
                             Log("网络已恢复，正在开启移动热点");
@@ -99,7 +109,19 @@ public sealed class NetworkMonitor : IDisposable
                     else
                     {
                         _wasOnline = false;
-                        if (!config.Settings.AutoReconnect && !force)
+                        if (_pending!=null)
+                        {
+                            var evidence=await _authenticator.ReadSessionAsync(config.Settings.Gateway,_cancellation.Token);
+                            if(evidence==true)_confirmed=true;
+                            _signedOut=evidence==false?_signedOut+1:0;
+                            if(_signedOut>=2){
+                                _retrySame=_pending;
+                                _pending=_session=null;
+                                Publish(new NetworkSnapshot(ConnectionStatus.Offline,"已复核网关登录页，等待下轮重连",DateTime.Now));
+                                delay=config.Settings.IntervalSeconds;
+                            }else delay=ShowPending();
+                        }
+                        else if (!config.Settings.AutoReconnect && !force)
                         {
                             Publish(new NetworkSnapshot(ConnectionStatus.Offline, "当前未联网，自动重连已关闭", DateTime.Now));
                             delay = config.Settings.IntervalSeconds;
@@ -136,6 +158,17 @@ public sealed class NetworkMonitor : IDisposable
         }
     }
 
+    private int ShowPending(){
+        Publish(new NetworkSnapshot(_confirmed ? ConnectionStatus.AwaitingInternet : ConnectionStatus.Verifying,
+            _confirmed?"网关已认证，等待运营商放行。不会重复登录或换号。":"正在复核网关状态，本轮暂不换号。",DateTime.Now,_pending));
+        return 15;
+    }
+    private int Hold(string name,bool confirmed){
+        _pending=name; _confirmed=confirmed; _signedOut=0; _failureCount=0;
+        Log(confirmed?"网关已认证，等待放行":"网关响应待确认，暂不更换账号");
+        return ShowPending();
+    }
+
     private async Task<int> TryLoginAsync(AppConfig config)
     {
         bool reachable;
@@ -157,6 +190,8 @@ public sealed class NetworkMonitor : IDisposable
         }
 
         var accounts = config.OrderedEnabledAccounts().Select(a => a.Clone()).ToList();
+        if(_retrySame!=null) accounts=accounts.OrderByDescending(a=>a.Username==_retrySame).ToList();
+        _retrySame=null;
         if (accounts.Count == 0)
         {
             Publish(new NetworkSnapshot(ConnectionStatus.Failed, "没有可用账号，请先添加并启用账号", DateTime.Now));
@@ -170,15 +205,17 @@ public sealed class NetworkMonitor : IDisposable
         {
             _cancellation.Token.ThrowIfCancellationRequested();
             Publish(new NetworkSnapshot(ConnectionStatus.Authenticating,
-                $"正在尝试 {account.Username}", DateTime.Now, account.Username));
+                $"正在尝试 {MaskAccount(account.Username)}", DateTime.Now, account.Username));
             Log($"正在使用 {account.OperatorName} 账号 {MaskAccount(account.Username)} 登录");
             var result = await _authenticator.LoginAsync(config.Settings.Gateway, account, _cancellation.Token);
+            if(result.GatewayAccepted || result.Pending) return Hold(account.Username,result.GatewayAccepted);
             if (result.Success)
             {
                 await Task.Delay(800, _cancellation.Token);
                 if (await _authenticator.CheckInternetAsync(_cancellation.Token))
                 {
                     _failureCount = 0;
+                    _session=account.Username;
                     _wasOnline = true;
                     Publish(new NetworkSnapshot(ConnectionStatus.Online, "认证成功，网络已连接", DateTime.Now,
                         account.Username));
@@ -190,7 +227,7 @@ public sealed class NetworkMonitor : IDisposable
                     }
                     return config.Settings.IntervalSeconds;
                 }
-                reasons.Add("认证后联网检测未通过");
+                return Hold(account.Username,true);
             }
             else
             {
@@ -220,9 +257,7 @@ public sealed class NetworkMonitor : IDisposable
 
     private async Task WaitAsync(int seconds)
     {
-        var delay = Task.Delay(TimeSpan.FromSeconds(seconds), _cancellation.Token);
-        var wake = _wake.WaitAsync(_cancellation.Token);
-        await Task.WhenAny(delay, wake);
+        await _wake.WaitAsync(TimeSpan.FromSeconds(seconds),_cancellation.Token);
     }
 
     private void Publish(NetworkSnapshot snapshot)

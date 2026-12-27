@@ -29,7 +29,6 @@ public static class ThemeService
 
         merged.Insert(0, new ResourceDictionary { Source = source });
 
-        // 壁纸与染色都换了，玻璃需要重新取背景位图
-        Controls.GlassPanel.InvalidateBackdrop();
+        // 玻璃外观（深/浅）由 MainWindow.ApplyBackdrop 同步到 GlassScene
     }
 }

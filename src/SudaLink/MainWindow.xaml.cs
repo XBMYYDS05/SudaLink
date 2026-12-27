@@ -1,4 +1,10 @@
+using LiquidGlass;
+using LiquidGlass.Wpf;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
@@ -41,9 +47,14 @@ public partial class MainWindow : Window
     private bool _hotspotBusy;
     private bool _loadingSettings;
     private bool _hotspotOn;
-    private bool _pulsing;
+    
     private bool _trayHintShown;
-    private Storyboard? _pulse;
+    
+    private bool _wasOnline;
+    private bool _everOnline;
+    private string? _localIp;
+    private int _metricsTick;
+    private System.Windows.Threading.DispatcherTimer? _metricsTimer;
 
     private const int HotKeyId = 0x53;
     private const uint ModAlt = 0x0001;
@@ -64,9 +75,11 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         WindowFx.Attach(this);
+        Height = Math.Clamp(SystemParameters.WorkArea.Height - 24, MinHeight, Height);
         // 窗口壳：尺寸变化时重裁圆角（壁纸在四角永远是圆的）
-        ShellBody.SizeChanged += (_, _) => UpdateShellClip();
-        Loaded += (_, _) => UpdateShellClip();
+        SizeChanged += (_,_) => SizeArt();
+        Loaded += (_,_) => SizeArt();
+
         // 在 Win32 层拦截关闭，避免 WPF Closing/Closed 链路里任何一处抢先 Shutdown
         SourceInitialized += (_, _) =>
         {
@@ -85,6 +98,11 @@ public partial class MainWindow : Window
         _monitor = new NetworkMonitor(_config, new PortalAuthenticator());
         _monitor.StatusChanged += OnNetworkStatus;
         _monitor.LogReceived += AddLog;
+        InitCampusSelectors();
+        Ground.SizeChanged += (_, e) =>
+        {
+            if (e.HeightChanged) UpdateGroundVeil();
+        };
         StartTray();
         // Windows 11 默认把新托盘图标藏在「^」里，这里主动固定到通知区
         _ = TrayIconPromoter.PromoteAsync(Environment.ProcessPath, () => { });
@@ -92,11 +110,16 @@ public partial class MainWindow : Window
         LogsList.ItemsSource = _logs;
         Loaded += OnLoaded;
         LoadSettings();
+        _opacityFrame.Tick += (_, _) => FinishOpacityPreview();
+        _opacitySaveTimer.Tick += (_, _) => FlushPanelOpacity();
+        OpacitySlider.AddHandler(System.Windows.Controls.Primitives.Thumb.DragCompletedEvent,
+            new System.Windows.Controls.Primitives.DragCompletedEventHandler((_, _) => FinishOpacityPreview()), true);
         RefreshAccounts();
         var requested = Environment.GetCommandLineArgs()
             .FirstOrDefault(a => a.StartsWith("--page=", StringComparison.OrdinalIgnoreCase))?[7..];
         SetPage(requested switch
         {
+            "logs" => "Logs",
             "accounts" => "Accounts",
             "settings" => "Settings",
             _ => "Overview"
@@ -107,12 +130,6 @@ public partial class MainWindow : Window
     {
         InitializeRuntime();
 
-        // 兜底：后台启动且托盘可用时窗口本不该显示，万一被外部 Show 出来，立刻收回去
-        if (StartInTray && HasTray && !_exitRequested)
-        {
-            Hide();
-            ShowInTaskbar = false;
-        }
     }
 
     /// <summary>后台启动：只创建窗口句柄（热键、托盘、消息钩子都用得上），但不显示窗口。</summary>
@@ -145,7 +162,7 @@ public partial class MainWindow : Window
             return;
         _runtimeStarted = true;
 
-        AddLog(new LogEntry(DateTime.Now, "信息", "SudaLink 已在后台守护校园网"));
+        AddLog(new LogEntry(DateTime.Now, "信息", "SudaLink 已启动"));
         if (!string.IsNullOrWhiteSpace(_startupWarning))
             AddLog(new LogEntry(DateTime.Now, "警告", _startupWarning));
         ApplyBackdrop();
@@ -153,6 +170,13 @@ public partial class MainWindow : Window
         UpdateLogFooter();
         _ = RefreshHotspotAsync();
         _monitor.Start();
+        _metricsTimer = new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(1)
+        };
+        _metricsTimer.Tick += (_, _) => UpdateMetrics();
+        _metricsTimer.Start();
+        UpdateReconnectTodayText();
     }
 
     private void StartTray()
@@ -170,7 +194,7 @@ public partial class MainWindow : Window
             connectNow: () => Dispatcher.Invoke(() =>
             {
                 _monitor.ConnectNow();
-                AddLog(new LogEntry(DateTime.Now, "信息", "已请求立即检测并连接"));
+                AddLog(new LogEntry(DateTime.Now, "信息", "手动检测网络"));
             }),
             toggleHotspot: () => Dispatcher.InvokeAsync(StartHotspotAsync),
             togglePause: () => Dispatcher.Invoke(() =>
@@ -178,7 +202,10 @@ public partial class MainWindow : Window
                 _monitor.SetPaused(!_monitor.IsPaused);
                 UpdatePauseButton();
             }),
-            openLog: AppLog.OpenFolder,
+            openLog: () => OpenPage("Logs"),
+            settings: () => OpenPage("Settings"),
+            state: () => new TrayState(_monitor.IsPaused, _config.Settings.AutoReconnect,
+                _hotspotOn, _hotspotBusy, ThemeService.Current == ThemeService.Dark, _campus.Accent),
             exit: () => Dispatcher.Invoke(ExitApplication));
 
         if (_tray is null)
@@ -186,6 +213,12 @@ public partial class MainWindow : Window
             AddLog(new LogEntry(DateTime.Now, "警告", "托盘图标没有注册成功，最小化时将退回到任务栏"));
             AppLog.Write("托盘不可用，收起到后台会退化为缩到任务栏");
         }
+    }
+
+    private void OpenPage(string page)
+    {
+        SetPage(page);
+        ShowFromTray();
     }
 
     public void ShowFromTray()
@@ -208,18 +241,20 @@ public partial class MainWindow : Window
         {
             if (snapshot.NextCheckSeconds is int seconds and > 0)
             {
-                StatusMeta.Text = $"上次检测 {snapshot.Timestamp:HH:mm:ss} · 约 {seconds} 秒后再次检测";
+                StatusMeta.Text = $"上次检测 {snapshot.Timestamp:HH:mm:ss} · {seconds} 秒后复查";
                 return;
             }
 
             var (title, shortText, brush, glow) = snapshot.Status switch
             {
-                ConnectionStatus.Online => ("网络已连接", "已连接", OnlineBrush, OnlineColor),
-                ConnectionStatus.Offline => ("网络未连接", "未联网", OfflineBrush, WarnColor),
-                ConnectionStatus.NoCampusNetwork => ("未在校园网环境", "网关不可达", OfflineBrush, WarnColor),
+                ConnectionStatus.AwaitingInternet => ("等待放行","等待放行",OfflineBrush,WarnColor),
+                ConnectionStatus.Verifying => ("正在确认认证","确认中",BusyBrush,BusyColor),
+                ConnectionStatus.Online => ("已连接", "已连接", OnlineBrush, OnlineColor),
+                ConnectionStatus.Offline => ("未连接", "未联网", OfflineBrush, WarnColor),
+                ConnectionStatus.NoCampusNetwork => ("未接入校园网", "网关不可达", OfflineBrush, WarnColor),
                 ConnectionStatus.Authenticating => ("正在认证", "认证中", BusyBrush, BusyColor),
                 ConnectionStatus.Failed => ("连接需要处理", "认证失败", ErrorBrush, ErrorColor),
-                ConnectionStatus.Paused => ("自动重连已暂停", "已暂停", IdleBrush, IdleColor),
+                ConnectionStatus.Paused => ("已暂停", "已暂停", IdleBrush, IdleColor),
                 _ => ("正在检测网络", "检测中", BusyBrush, BusyColor)
             };
 
@@ -233,19 +268,141 @@ public partial class MainWindow : Window
 
             StatusMeta.Text = $"上次检测 {snapshot.Timestamp:HH:mm:ss}";
 
-            if (snapshot.Status == ConnectionStatus.Online && snapshot.AccountName is { Length: > 0 } name)
-                UpdateCurrentAccountLabel(name);
+            ConnectButton.Content = snapshot.Status switch {
+                ConnectionStatus.Online=>"检测网络", ConnectionStatus.Paused=>"恢复检测",
+                ConnectionStatus.AwaitingInternet or ConnectionStatus.Verifying=>"再次检测",
+                ConnectionStatus.NoCampusNetwork=>"重新检测", _=>"立即连接"};
+            AccountTitle.Text = snapshot.AccountName is null ? "首选账号" : snapshot.Status==ConnectionStatus.Online ? "会话账号" : "本轮账号";
+            UpdateCurrentAccountLabel(snapshot.AccountName);
 
+            TrackConnectionTransition(snapshot.Status);
             UpdatePauseButton();
         });
     }
 
+    /// <summary>今日重连/断线通知都挂在状态跃迁上，不动守护判定逻辑。</summary>
+    private void TrackConnectionTransition(ConnectionStatus status)
+    {
+        if (status is ConnectionStatus.Checking or ConnectionStatus.Paused or ConnectionStatus.Authenticating or ConnectionStatus.AwaitingInternet or ConnectionStatus.Verifying) return;
+        var online = status == ConnectionStatus.Online;
+        if (online && !_wasOnline)
+        {
+            if (_everOnline)
+            {
+                var today = DateTime.Now.ToString("yyyy-MM-dd");
+                if (_config.Settings.StatsDate != today)
+                {
+                    _config.Settings.StatsDate = today;
+                    _config.Settings.ReconnectToday = 0;
+                }
+                _config.Settings.ReconnectToday++;
+                SaveConfig();
+                UpdateReconnectTodayText();
+                if (_config.Settings.NotifyOnDisconnect)
+                    _tray?.ShowHint("SudaLink", "校园网已重新连接");
+            }
+            _everOnline = true;
+        }
+        else if (!online && _wasOnline)
+        {
+            if (_config.Settings.NotifyOnDisconnect &&
+                status is ConnectionStatus.Offline or ConnectionStatus.Failed or ConnectionStatus.NoCampusNetwork)
+                _tray?.ShowHint("SudaLink", "校园网已断开，正在尝试重连");
+        }
+        _wasOnline = online;
+    }
+
+    private void UpdateReconnectTodayText()
+    {
+        var today = DateTime.Now.ToString("yyyy-MM-dd");
+        var count = _config.Settings.StatsDate == today ? _config.Settings.ReconnectToday : 0;
+        ReconnectTodayText.Text = $"{count} 次";
+    }
+
+    /// <summary>连接质量小面板：本机 IP / 网关延迟，拿不到显示「—」。</summary>
+    private void UpdateMetrics()
+    {
+        if (!IsVisible || WindowState==WindowState.Minimized || !DashboardPage.IsVisible || ++_metricsTick % 5 != 1)
+            return;
+        _ = RefreshNetworkMetricsAsync();
+    }
+
+    private async Task RefreshNetworkMetricsAsync()
+    {
+        var gateway = _config.Settings.Gateway;
+        string? ip = null;
+        long? pingMs = null;
+        try
+        {
+            using var socket = new UdpClient(AddressFamily.InterNetwork);
+            socket.Connect(gateway, 801);
+            ip = ((IPEndPoint)socket.Client.LocalEndPoint!).Address.ToString();
+            if (ip.StartsWith("169.254.", StringComparison.Ordinal))
+                ip = null;
+        }
+        catch (Exception ex) when (ex is SocketException or InvalidOperationException)
+        {
+        }
+        try
+        {
+            using var ping = new Ping();
+            var reply = await ping.SendPingAsync(gateway, 1000);
+            if (reply.Status == IPStatus.Success)
+                pingMs = reply.RoundtripTime;
+        }
+        catch (Exception ex) when (ex is PingException or InvalidOperationException)
+        {
+        }
+        await Dispatcher.InvokeAsync(() =>
+        {
+            _localIp = ip;
+            LocalIpText.Text = ip ?? "—";
+            GatewayPingText.Text = pingMs is { } ms ? $"{ms} ms" : "—";
+        });
+    }
+
+    private void CopyLocalIp(object sender, RoutedEventArgs e)
+    {
+        if (_localIp is { Length: > 0 } ip)
+        {
+            try { Clipboard.SetText(ip); }
+            catch (System.Runtime.InteropServices.COMException)
+            {
+                AddLog(new LogEntry(DateTime.Now, "警告", "剪贴板被占用，请稍后再试"));
+                return;
+            }
+            AddLog(new LogEntry(DateTime.Now, "信息", "已复制本机 IP"));
+        }
+    }
+
+    private void OpenSelfService(object sender, RoutedEventArgs e) =>
+        OpenUrl("http://10.20.8.3:8080/Self");
+
+    private void OpenRecharge(object sender, RoutedEventArgs e) =>
+        OpenUrl("https://zzfw.suda.edu.cn/webpay/homepage?sysid=13");
+
+    private static void OpenUrl(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+        }
+    }
+
+    private void ToggleNotify(object sender, RoutedEventArgs e)
+    {
+        _config.Settings.NotifyOnDisconnect = NotifySwitch.IsChecked == true;
+        SaveConfig();
+    }
+
     private void UpdatePauseButton()
     {
-        var paused = _monitor.IsPaused;
-        PauseText.Text = paused ? "重连已暂停" : "重连守护中";
-        PauseButton.Style = (Style)FindResource(paused ? "TileOff" : "TileOn");
-        PauseButton.ToolTip = paused ? "点击恢复自动重连" : "点击暂停自动重连";
+        PauseIndicator.IsChecked = _config.Settings.AutoReconnect && !_monitor.IsPaused;
+        PauseTitle.Text = !_config.Settings.AutoReconnect ? "自动重连已关闭" : _monitor.IsPaused ? "重连已暂停" : "自动重连";
+        PauseButton.ToolTip = !_config.Settings.AutoReconnect ? "前往设置开启自动重连" : "暂停或恢复自动重连";
     }
 
     private void OnHotspotStateChanged(bool on) =>
@@ -253,10 +410,8 @@ public partial class MainWindow : Window
 
     private void ApplyHotspotState(bool on)
     {
-        _hotspotOn = on;
-        HotspotText.Text = on ? "热点已开启" : "热点未开启";
-        HotspotButton.Style = (Style)FindResource(on ? "TileOn" : "TileOff");
-        HotspotButton.ToolTip = on ? "点击关闭移动热点" : "点击开启移动热点";
+        _hotspotOn=on;
+        HotspotButton.Content = on ? "关闭" : "开启";
     }
 
     private async Task RefreshHotspotAsync() =>
@@ -267,40 +422,38 @@ public partial class MainWindow : Window
         Dispatcher.InvokeAsync(() =>
         {
             _logs.Insert(0, entry);
-            while (_logs.Count > 400)
+            while (_logs.Count > 120)
                 _logs.RemoveAt(_logs.Count - 1);
             UpdateLogFooter();
         });
     }
 
+    private void NavSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded || NavBar == null || NavBar.SelectedIndex < 0) return;
+        SetPage(NavBar.SelectedIndex switch {1=>"Accounts",2=>"Settings",3=>"Logs",_=>"Overview"});
+    }
+    private void GoAccounts(object sender,RoutedEventArgs e) => SetPage("Accounts");
     private void SetPage(string page)
     {
-        var target = page switch
-        {
-            "Accounts" => (FrameworkElement)AccountsPage,
-            "Settings" => SettingsPage,
-            _ => DashboardPage
-        };
-        var changed = target.Visibility != Visibility.Visible;
         DashboardPage.Visibility = page == "Overview" ? Visibility.Visible : Visibility.Collapsed;
         AccountsPage.Visibility = page == "Accounts" ? Visibility.Visible : Visibility.Collapsed;
         SettingsPage.Visibility = page == "Settings" ? Visibility.Visible : Visibility.Collapsed;
-        TabOverview.IsChecked = page == "Overview";
-        TabAccounts.IsChecked = page == "Accounts";
-        TabSettings.IsChecked = page == "Settings";
-        if (changed)
-            AnimateIn(target);
+        LogsPage.Visibility = page == "Logs" ? Visibility.Visible : Visibility.Collapsed;
+        NavBar.SelectedIndex = page switch {"Accounts"=>1,"Settings"=>2,"Logs"=>3,_=>0};
+        if(page=="Overview") _metricsTick=0;
     }
 
-    /// <summary>开发期截图：把三个页面各渲染一张 PNG（供 <c>--render=</c> 使用）。</summary>
+    /// <summary>开发期截图：把四个页面各渲染一张 PNG（供 <c>--render=</c> 使用）。</summary>
     public async Task RenderSnapshotsAsync(string directory, double waitSeconds = 0.9)
     {
+        Scene.SetValue(GlassScene.RenderModeProperty, GlassRenderMode.Fallback);
         Directory.CreateDirectory(directory);
         var suffix = ThemeService.Current == ThemeService.Light ? "light" : "dark";
         await Task.Delay(TimeSpan.FromSeconds(Math.Max(waitSeconds, 0.2)));
         foreach (var (page, name) in new[]
                  {
-                     ("Overview", "overview"), ("Accounts", "accounts"), ("Settings", "settings")
+                     ("Overview", "overview"), ("Accounts", "accounts"), ("Settings", "settings"), ("Logs", "logs")
                  })
         {
             SetPage(page);
@@ -322,7 +475,7 @@ public partial class MainWindow : Window
             RTB_DPI * scale, RTB_DPI * scale, PixelFormats.Pbgra32);
         bitmap.Render(root);
 
-        // 真机窗口是自绘 20 逻辑像素圆角，截图也裁出同样的圆角
+        // 真机窗口使用 WindowChrome 圆角，截图也裁出同样的圆角
         var visual = new DrawingVisual();
         using (var dc = visual.RenderOpen())
         {
@@ -345,95 +498,56 @@ public partial class MainWindow : Window
 
     private const double RTB_DPI = 96;
 
-    /// <summary>窗口四角的圆角半径（自绘，分层窗口不再吃 DWM 的 8px）。</summary>
-    private const double WindowCornerRadius = 20.0;
+    /// <summary>截图与 WindowChrome 圆角保持一致。</summary>
+    private const double WindowCornerRadius = 34.0;
 
-    /// <summary>窗口本体四周为投影留出的空白；最大化时收掉。</summary>
-    private static readonly Thickness ShellMargin = new(14, 10, 14, 20);
-
-    /// <summary>最大化时：去圆角、收留白、藏投影 —— 满屏就是内容本身。</summary>
     private void OnWindowStateChanged(object? sender, EventArgs e)
     {
+        if (MaxGlyph is null) return;
         var maximized = WindowState == WindowState.Maximized;
-        var corner = new CornerRadius(maximized ? 0.0 : WindowCornerRadius);
-
-        ShadowHost.Visibility = maximized ? Visibility.Collapsed : Visibility.Visible;
-        foreach (var border in new[] { ShadowHost, Shell, ShellRim })
-        {
-            border.Margin = maximized ? default : ShellMargin;
-            border.CornerRadius = corner;
-        }
-
-        UpdateShellClip();
+        MaxGlyph.Text = maximized ? "\uE923" : "\uE922";
+        MaxButton.ToolTip = maximized ? "还原" : "最大化";
+        ShellBody.Margin = maximized ? new Thickness(8) : new Thickness(0);
+        SizeArt();
     }
 
-    /// <summary>窗口内容按圆角裁剪，壁纸才不会在四角露方角。尺寸一变就要重裁。</summary>
-    private void UpdateShellClip()
+    private static readonly LinearGradientBrush WideMask = CreateWideMask();
+    private static LinearGradientBrush CreateWideMask()
     {
-        if (ShellBody.ActualWidth < 1 || ShellBody.ActualHeight < 1)
-            return;
-
-        if (WindowState == WindowState.Maximized)
-        {
-            ShellBody.Clip = null;
-            return;
-        }
-
-        ShellBody.Clip = new RectangleGeometry(
-            new Rect(0, 0, ShellBody.ActualWidth, ShellBody.ActualHeight),
-            WindowCornerRadius, WindowCornerRadius);
+        var mask = new LinearGradientBrush(Colors.Transparent, Colors.Transparent, 0d);
+        mask.GradientStops.Add(new GradientStop(Colors.White, .105));
+        mask.GradientStops.Add(new GradientStop(Colors.White, .895));
+        mask.Freeze();
+        return mask;
     }
 
-    /// <summary>页面切换：淡入并轻微上浮，避免生硬跳转。</summary>
-    private void AnimateIn(FrameworkElement element)
+    private void SizeArt()
     {
-        if (element.RenderTransform is not TranslateTransform shift)
-        {
-            shift = new TranslateTransform();
-            element.RenderTransform = shift;
-        }
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        element.BeginAnimation(OpacityProperty,
-            new DoubleAnimation(0.15, 1, TimeSpan.FromMilliseconds(240)) { EasingFunction = ease });
-        shift.BeginAnimation(TranslateTransform.YProperty,
-            new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(320)) { EasingFunction = ease });
+        if (Scenery is null || Header is null || ActualWidth < 1) return;
+        // Leave room for the dashboard on small screens, and cap the banner on wide displays.
+        double w = ActualWidth - ShellBody.Margin.Left - ShellBody.Margin.Right;
+        double h = Math.Round(Math.Clamp(Math.Min(w/2, ActualHeight-451), 170, 332));
+        Scenery.Height = Header.Height = h;
+        // 预留 1 DIP 消除不同缩放比例下两层边界的舍入误差。
+        Ground.Margin = new Thickness(0, -Math.Ceiling(h * .11) - 1, 0, 0);
+        BackdropImage.Width = Math.Max(1, Math.Min(w, Math.Round(h * 2.16)));
+        BackdropImage.OpacityMask = w > BackdropImage.Width + 1 ? WideMask : null;
     }
 
-    /// <summary>文字变化时做一次极轻的淡入，提示内容已更新。</summary>
     private static void SoftChange(TextBlock block, string text)
     {
-        if (block.Text == text)
-            return;
-        block.Text = text;
-        block.BeginAnimation(OpacityProperty,
-            new DoubleAnimation(0.35, 1, TimeSpan.FromMilliseconds(260))
-            {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-            });
+        if (block.Text != text)
+            block.Text = text;
     }
 
-    /// <summary>检测/认证进行中时，状态点外圈做呼吸光晕。</summary>
+    /// <summary>状态光晕改为静态：常驻呼吸动画会让整窗持续重绘。
+    /// 只在状态变化时改一次颜色/透明度，空闲时零渲染。</summary>
     private void SetPulse(bool active, Brush brush)
     {
         StatusHalo.Fill = brush;
-        if (active == _pulsing)
-            return;
-        _pulsing = active;
-        _pulse ??= (Storyboard)FindResource("StatusPulse");
-        if (active)
-        {
-            _pulse.Begin(this, true);
-        }
-        else
-        {
-            _pulse.Stop(this);
-            StatusHalo.Opacity = 0;
-        }
+        StatusHalo.Opacity = active ? 0.45 : 0.28;
+        
     }
-
-    private void ShowDashboard(object sender, RoutedEventArgs e) => SetPage("Overview");
-    private void ShowAccounts(object sender, RoutedEventArgs e) => SetPage("Accounts");
-    private void ShowSettings(object sender, RoutedEventArgs e) => SetPage("Settings");
 
     // ---------- 账号 ----------
 
@@ -454,11 +568,11 @@ public partial class MainWindow : Window
             ?? _config.CurrentAccount;
         if (account is null)
         {
-            CurrentNumber.Text = "未选择账号";
+            CurrentNumber.Text = "添加账号";
             CurrentCarrierTag.Visibility = Visibility.Collapsed;
             return;
         }
-        CurrentNumber.Text = account.Number;
+        CurrentNumber.Text = account.Number.Length>5 ? account.Number[..2]+"••••"+account.Number[^2..] : "••••";
         CurrentCarrier.Text = account.CarrierName;
         CurrentCarrierTag.Visibility = Visibility.Visible;
     }
@@ -477,7 +591,7 @@ public partial class MainWindow : Window
         PasswordInput.Visibility = Visibility.Visible;
         CarrierCampus.IsChecked = true;
         EditorTitle.Text = "添加账号";
-        EditorHint.Text = "填写学号并选择运营商即可";
+        EditorHint.Text = "填入校园网账号和密码";
         AccountNumberInput.Focus();
     }
 
@@ -488,7 +602,7 @@ public partial class MainWindow : Window
         _editingAccount = account;
         AccountNumberInput.Text = account.Number;
         PasswordInput.Password = account.Password;
-        PasswordVisible.Text = account.Password;
+        PasswordVisible.Clear();
         AccountEnabled.IsChecked = account.Enabled;
         SetCarrier(account.CarrierName);
         ShowPassword.IsChecked = false;
@@ -496,12 +610,13 @@ public partial class MainWindow : Window
         PasswordVisible.Visibility = Visibility.Collapsed;
         PasswordInput.Visibility = Visibility.Visible;
         EditorTitle.Text = "编辑账号";
-        EditorHint.Text = account.IsCurrent ? "这是当前优先使用的账号" : "修改后记得保存";
+        EditorHint.Text = account.IsCurrent ? "首选账号" : "修改学号、运营商或密码";
     }
 
     private void SaveAccount(object sender, RoutedEventArgs e)
     {
         var number = AccountNumberInput.Text.Trim();
+        if(number.Contains('@')) {MessageBox.Show("请只填写学号，运营商在下方选择。");return;}
         var password = ShowPassword.IsChecked == true ? PasswordVisible.Text : PasswordInput.Password;
         if (string.IsNullOrWhiteSpace(number) || string.IsNullOrEmpty(password))
         {
@@ -531,7 +646,7 @@ public partial class MainWindow : Window
         if (SaveConfig())
         {
             RefreshAccounts(_editingAccount.Id);
-            AddLog(new LogEntry(DateTime.Now, "信息", $"账号 {number}（{carrier}）已保存"));
+            AddLog(new LogEntry(DateTime.Now, "信息", $"已保存{carrier}账号"));
         }
     }
 
@@ -612,12 +727,64 @@ public partial class MainWindow : Window
         AutoReconnectSwitch.IsChecked = _config.Settings.AutoReconnect;
         AutoHotspotSwitch.IsChecked = _config.Settings.AutoHotspot;
         AutoStartSwitch.IsChecked = _config.Settings.AutoStart;
+        NotifySwitch.IsChecked = _config.Settings.NotifyOnDisconnect;
         GatewayInput.Text = _config.Settings.Gateway;
         SelectInterval(_config.Settings.IntervalSeconds);
         _loadingSettings = true;
         ThemeLight.IsChecked = ThemeService.Current == ThemeService.Light;
         ThemeDark.IsChecked = ThemeService.Current == ThemeService.Dark;
+        OpacitySlider.Maximum = AppSettings.MaxPanelOpacity;
+        OpacitySlider.Minimum = AppSettings.MinPanelOpacity;
+        OpacitySlider.Value = _config.Settings.PanelOpacity;
         _loadingSettings = false;
+        ApplyPanelOpacity(_config.Settings.PanelOpacity);
+    }
+
+    // ---------- 界面透明度 ----------
+    private readonly System.Windows.Threading.DispatcherTimer _opacityFrame = new()
+    {
+        Interval = TimeSpan.FromMilliseconds(33)
+    };
+    private readonly System.Windows.Threading.DispatcherTimer _opacitySaveTimer = new()
+    {
+        Interval = TimeSpan.FromMilliseconds(400)
+    };
+    private bool _opacityPending;
+
+    private void ApplyPanelOpacity(int percent)
+    {
+        _opacityFrame.Stop();
+        // 只替换各页共用的一支画刷，不重建透镜，不改变文字或状态色。
+        var color = ThemeService.Current == ThemeService.Light
+            ? Colors.White : Color.FromRgb(0x0A, 0x18, 0x2A);
+        color.A = (byte)Math.Round(percent * 255d / 100);
+        Application.Current.Resources["CardFill"] = Freeze(color);
+        OpacityValue.Text = $"{percent}%";
+    }
+
+    private void PanelOpacityChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loadingSettings || !IsLoaded) return;
+        int percent = (int)Math.Round(e.NewValue);
+        if (percent == _config.Settings.PanelOpacity) return;
+
+        _config.Settings.PanelOpacity = percent;
+        _opacityPending = true;
+        if (!_opacityFrame.IsEnabled) _opacityFrame.Start();
+        _opacitySaveTimer.Stop();
+        _opacitySaveTimer.Start();
+    }
+
+    private void FinishOpacityPreview()
+    {
+        if (_opacityFrame.IsEnabled) ApplyPanelOpacity(_config.Settings.PanelOpacity);
+    }
+
+    private bool FlushPanelOpacity()
+    {
+        _opacitySaveTimer.Stop();
+        FinishOpacityPreview();
+        return !_opacityPending || SaveConfig();
     }
 
     private void ThemeChanged(object sender, RoutedEventArgs e)
@@ -632,31 +799,106 @@ public partial class MainWindow : Window
         _config.Settings.Theme = theme;
         ThemeService.Apply(theme);
         ApplyBackdrop();
+        // 调色板换了，卡片填充的底色也要按新主题重算 alpha
+        ApplyPanelOpacity(_config.Settings.PanelOpacity);
         SaveConfig();
         AddLog(new LogEntry(DateTime.Now, "信息",
             $"外观已切换为{(theme == ThemeService.Light ? "浅色" : "深色")}"));
     }
 
     /// <summary>按当前主题装载壁纸。用 OnLoad 同步解码，玻璃才不会取到上一张图。</summary>
+    private readonly CampusTheme[] _campuses = CampusTheme.Load();
+    private CampusTheme _campus = null!;
+
+    private void InitCampusSelectors()
+    {
+        _campus = _campuses.FirstOrDefault(c => c.Key == _config.Settings.Campus) ?? _campuses[0];
+        foreach (var theme in _campuses)
+        {
+            void Add(Panel parent, string style)
+            {
+                var item = new RadioButton {
+                    Style = (Style)FindResource(style), GroupName = style, Tag = theme.Name,
+                    ToolTip = $"{theme.Name}校区 · {theme.Landmark}", IsChecked = theme == _campus
+                };
+                System.Windows.Automation.AutomationProperties.SetName(item, theme.Name + "校区");
+                if (style == "ScenicTile")
+                {
+                    var preview = new ImageBrush(theme.Art) { Stretch = Stretch.UniformToFill };
+                    preview.Freeze();
+                    item.Background = preview;
+                }
+                item.Checked += (_, _) =>
+                {
+                    if (_campus == theme) return;
+                    _campus = theme;
+                    _config.Settings.Campus = theme.Key;
+                    ApplyBackdrop();
+                    SaveConfig();
+                };
+                parent.Children.Add(item);
+            }
+            Add(CampusDots, "Dot");
+            Add(CampusTiles, "ScenicTile");
+        }
+        if (HotspotService.IsElevated)
+        {
+            AdminButton.Content = "已授权";
+            AdminButton.IsEnabled = false;
+        }
+    }
+
     private void ApplyBackdrop()
     {
-        var name = ThemeService.Current == ThemeService.Light ? "backdrop-light.jpg" : "backdrop-dark.jpg";
-        try
-        {
-            var bitmap = new BitmapImage();
-            bitmap.BeginInit();
-            bitmap.CacheOption = BitmapCacheOption.OnLoad;
-            bitmap.UriSource = new Uri($"pack://application:,,,/Assets/{name}", UriKind.Absolute);
-            bitmap.EndInit();
-            bitmap.Freeze();
-            BackdropImage.Source = bitmap;
-        }
-        catch (IOException)
-        {
-            // 壁纸丢了就退回纯色，界面仍然可用
-        }
+        bool light = ThemeService.Current == ThemeService.Light;
+        GlassScene.SetAppearance(Scene, light ? GlassAppearance.Light : GlassAppearance.Dark);
+        int i = Array.IndexOf(_campuses, _campus);
+        ((RadioButton)CampusDots.Children[i]).IsChecked = true;
+        ((RadioButton)CampusTiles.Children[i]).IsChecked = true;
+        CampusName.Text = _campus.Name + "校区";
+        Landmark.Text = _campus.Landmark;
+        var background = CampusTheme.Parse(light ? _campus.Day : _campus.Night);
+        var accent = CampusTheme.Parse(_campus.Accent);
+        var resources = Application.Current.Resources;
+        resources["WindowBase"] = Freeze(background);
+        resources["CampusInk"] = Freeze(light ? accent : CampusTheme.Parse(_campus.Day));
+        resources["PrimaryA"] = accent;
+        resources["PrimaryB"] = Color.FromRgb((byte)(accent.R*.81), (byte)(accent.G*.81), (byte)(accent.B*.81));
+        ConnectButton.Tint = accent;
+        OpacitySlider.Tint = accent;
+        NightShade.Opacity = light ? 0 : .29;
+        BackdropImage.Source = _campus.Art;
+        GroundImage.Source = _campus.Foreground;
+        UpdateGroundVeil();
 
-        Controls.GlassPanel.InvalidateBackdrop();
+        // 宽窗左右补色。正常和窄窗口下仍显示完整原图。
+        var art = _campus.Art;
+        var sky = new TransformedBitmap(art, new ScaleTransform(18d/art.PixelWidth, 9d/art.PixelHeight));
+        sky.Freeze();
+        resources["CampusSky"] = new ImageBrush(sky) { Stretch = Stretch.Fill };
+        SizeArt();
+    }
+
+    private void UpdateGroundVeil()
+    {
+        // 过渡区随标注和导航栏的实际高度布局，避免高窗的亮斑伸到正文下方。
+        bool light = ThemeService.Current == ThemeService.Light;
+        var background = CampusTheme.Parse(light ? _campus.Day : _campus.Night);
+        double h = Math.Max(350, Ground.ActualHeight);
+        var veil = new LinearGradientBrush { StartPoint = new Point(0,0), EndPoint = new Point(0,1) };
+        void Tone(double position, double opacity)
+        {
+            var color = background;
+            color.A = (byte)Math.Round(255 * opacity);
+            veil.GradientStops.Add(new GradientStop(color, position));
+        }
+        Tone(0, light ? .05 : .29);
+        Tone(48 / h, light ? .62 : .70);
+        Tone(155 / h, light ? .50 : .67);
+        Tone(1 - 82 / h, light ? .49 : .67);
+        Tone(1, light ? .09 : .25);
+        veil.Freeze();
+        GroundVeil.Background = veil;
     }
 
     private void SelectInterval(int seconds)
@@ -676,6 +918,8 @@ public partial class MainWindow : Window
     private void ToggleAutoReconnect(object sender, RoutedEventArgs e)
     {
         _config.Settings.AutoReconnect = AutoReconnectSwitch.IsChecked == true;
+        if (_monitor.IsPaused) _monitor.SetPaused(false);
+        UpdatePauseButton();
         SaveConfig();
     }
 
@@ -706,6 +950,7 @@ public partial class MainWindow : Window
         if (!IsLoaded)
             return;
         _config.Settings.IntervalSeconds = SelectedInterval();
+        UpdateLogFooter();
         if (SaveConfig())
             AddLog(new LogEntry(DateTime.Now, "信息", $"检测间隔已改为 {SelectedInterval()} 秒"));
     }
@@ -723,6 +968,7 @@ public partial class MainWindow : Window
             return;
         }
         _config.Settings.Gateway = gateway;
+        UpdateLogFooter();
         if (SaveConfig())
             AddLog(new LogEntry(DateTime.Now, "信息", $"认证网关已设为 {gateway}"));
     }
@@ -732,6 +978,8 @@ public partial class MainWindow : Window
         try
         {
             _store.Save(_config);
+            _opacitySaveTimer.Stop();
+            _opacityPending = false;
             _monitor.UpdateConfig(_config);
             return true;
         }
@@ -748,11 +996,12 @@ public partial class MainWindow : Window
     {
         _monitor.ConnectNow();
         UpdatePauseButton();
-        AddLog(new LogEntry(DateTime.Now, "信息", "已请求立即检测并连接"));
+        AddLog(new LogEntry(DateTime.Now, "信息", "手动检测网络"));
     }
 
     private void TogglePause(object sender, RoutedEventArgs e)
     {
+        if (!_config.Settings.AutoReconnect) {SetPage("Settings");return;}
         _monitor.SetPaused(!_monitor.IsPaused);
         UpdatePauseButton();
         AddLog(new LogEntry(DateTime.Now, "信息", _monitor.IsPaused ? "自动重连已暂停" : "自动重连已恢复"));
@@ -765,6 +1014,8 @@ public partial class MainWindow : Window
         if (_hotspotBusy)
             return;
         _hotspotBusy = true;
+        HotspotButton.IsEnabled = false;
+        HotspotStatus.Visibility = Visibility.Visible;
         HotspotStatus.Foreground = new SolidColorBrush(Color.FromRgb(0x6C, 0x7A, 0x93));
         HotspotStatus.Text = _hotspotOn ? "正在关闭热点…" : "正在开启热点…";
         try
@@ -772,13 +1023,15 @@ public partial class MainWindow : Window
             var result = _hotspotOn
                 ? await HotspotService.TurnOffAsync(allowElevation: true)
                 : await HotspotService.EnsureOnAsync(allowElevation: true);
-            HotspotStatus.Foreground = new SolidColorBrush(result.Success ? OnlineColor : ErrorColor);
+            HotspotStatus.SetResourceReference(TextBlock.ForegroundProperty, result.Success ? "SuccessText" : "DangerText");
             HotspotStatus.Text = result.Message;
             AddLog(new LogEntry(DateTime.Now, result.Success ? "信息" : "警告", result.Message));
         }
         finally
         {
             _hotspotBusy = false;
+            HotspotButton.IsEnabled = true;
+            await RefreshHotspotAsync();
         }
     }
 
@@ -790,6 +1043,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (!FlushPanelOpacity()) return;
         var executable = Environment.ProcessPath;
         if (string.IsNullOrWhiteSpace(executable))
         {
@@ -826,7 +1080,9 @@ public partial class MainWindow : Window
         Clipboard.SetText(string.Join(Environment.NewLine, _logs.Reverse().Select(x => x.Display)));
     }
 
-    private void ClearLogs(object sender, RoutedEventArgs e) => _logs.Clear();
+    private void OpenLogFolder(object sender, RoutedEventArgs e) => AppLog.OpenFolder();
+
+    private void ClearLogs(object sender, RoutedEventArgs e) { _logs.Clear(); UpdateLogFooter(); }
 
     // ---------- 窗口 ----------
 
@@ -903,7 +1159,7 @@ public partial class MainWindow : Window
             return;
         _trayHintShown = true;
         _tray?.ShowHint("SudaLink 仍在后台运行",
-            "网络守护没有中断。点托盘图标可唤回窗口，右键可以退出。");
+            "单击图标打开窗口，右键可暂停重连或退出。");
     }
 
     private void ExitApplication()
@@ -935,7 +1191,9 @@ public partial class MainWindow : Window
         if (_cleanedUp)
             return;
         _cleanedUp = true;
+        FlushPanelOpacity();
         HotspotService.StateChanged -= OnHotspotStateChanged;
+        _metricsTimer?.Stop();
         _monitor.Dispose();
         _tray?.Dispose();
         _tray = null;
@@ -951,16 +1209,9 @@ public partial class MainWindow : Window
         return brush;
     }
 
-    /// <summary>状态卡的辉光随状态平滑变色，避免硬切。</summary>
+    /// <summary>状态色由状态点+光晕表达；玻璃卡片本身不染色，保持 Regular 材质可读性。</summary>
     private void AnimateGlow(Color target)
     {
-        if (StatusCard.Glow.Equals(target))
-            return;
-
-        StatusCard.BeginAnimation(Controls.GlassPanel.GlowProperty,
-            new ColorAnimation(target, TimeSpan.FromMilliseconds(520))
-            {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-            });
+        StatusHalo.Fill = Freeze(target);
     }
 }

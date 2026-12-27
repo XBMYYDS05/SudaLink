@@ -6,14 +6,14 @@
     <!-- 文字 -->
     <SolidColorBrush x:Key="Ink" Color="#F3F6FC"/>
     <SolidColorBrush x:Key="InkSoft" Color="#E4EBF7"/>
-    <SolidColorBrush x:Key="Sub" Color="#C2CDDE"/>
-    <SolidColorBrush x:Key="Muted" Color="#A6B2C6"/>
+    <SolidColorBrush x:Key="Sub" Color="#DFE8F6"/>
+    <SolidColorBrush x:Key="Muted" Color="#CFDBEC"/>
 
     <!-- 品牌 -->
-    <SolidColorBrush x:Key="Accent" Color="#FF4157"/>
-    <SolidColorBrush x:Key="AccentDeep" Color="#D42440"/>
+    <SolidColorBrush x:Key="Accent" Color="#E0465A"/>
+    <SolidColorBrush x:Key="AccentDeep" Color="#C93448"/>
     <SolidColorBrush x:Key="AccentSoft" Color="#FF8B99"/>
-    <SolidColorBrush x:Key="SelFill" Color="#1FFFFFFF"/>
+    <SolidColorBrush x:Key="SelFill" Color="#59FF4157"/>
     <SolidColorBrush x:Key="SelEdge" Color="#4DFF4157"/>
     <SolidColorBrush x:Key="TabFillA" Color="#3DFFFFFF"/>
     <Color x:Key="TabFillAColor">#3DFFFFFF</Color>
@@ -96,7 +96,7 @@
     <Color x:Key="PrimaryGloss">#4DFFFFFF</Color>
 
     <!-- 控件表面 -->
-    <SolidColorBrush x:Key="SurfaceSoft" Color="#24FFFFFF"/>
+    <SolidColorBrush x:Key="SurfaceSoft" Color="#8012243A"/>
     <SolidColorBrush x:Key="LineSoft" Color="#1FFFFFFF"/>
     <!-- 卡内条带（列表头 / 页脚）：深色下用"压暗"分隔，加白会在这个位置堆出一层雾 -->
     <SolidColorBrush x:Key="BandFill" Color="#1A000000"/>
@@ -107,12 +107,12 @@
     <SolidColorBrush x:Key="ScrollThumbHot" Color="#5CFFFFFF"/>
     <Color x:Key="PrimaryA">#FF4A5F</Color>
     <Color x:Key="PrimaryB">#CE1F38</Color>
-    <Color x:Key="SwitchA">#F04156</Color>
-    <Color x:Key="SwitchB">#B4152B</Color>
+    <Color x:Key="SwitchA">#15885D</Color>
+    <Color x:Key="SwitchB">#15885D</Color>
     <SolidColorBrush x:Key="SwitchTrack" Color="#33FFFFFF"/>
 
     <!-- 背景（Color 供 GradientStop，WindowBase 供窗口兜底） -->
-    <SolidColorBrush x:Key="WindowBase" Color="#04060C"/>
+    <SolidColorBrush x:Key="WindowBase" Color="#102237"/><SolidColorBrush x:Key="SelectedTab" Color="#532E42"/>
     <Color x:Key="BgBase1">#04060C</Color>
     <Color x:Key="BgBase2">#070A15</Color>
     <Color x:Key="BgBase3">#080A16</Color>
@@ -126,8 +126,23 @@
     <Color x:Key="AuroraMintMid">#1284A79E</Color>
     <Color x:Key="GrainTint">#99FFFFFF</Color>
 
-    <!-- 玻璃底衬（壁纸） -->
-    <ImageBrush x:Key="BackdropBrush" ImageSource="pack://application:,,,/Assets/backdrop-dark.jpg"
-                Stretch="UniformToFill"/>
-    <SolidColorBrush x:Key="BackdropVeil" Color="#2E000000"/>
+    <!-- 初始颜色，加载校区主题后由应用资源覆盖。 -->
+    <SolidColorBrush x:Key="CampusSky" Color="#314977"/>
+    <SolidColorBrush x:Key="CampusInk" Color="#EFF2FC"/>
+
+
+    <!-- 仅面板底色随滑杆变化，编辑区、描边和文本各自独立。 -->
+    <SolidColorBrush x:Key="CardFill" Color="#AD0A182A"/>
+    <SolidColorBrush x:Key="FieldFill" Color="#19293E"/>
+    <LinearGradientBrush x:Key="PanelEdge" StartPoint="0,0" EndPoint="0.35,1">
+        <GradientStop Color="#83FFFFFF"/>
+        <GradientStop Color="#37FFFFFF" Offset="0.58"/>
+        <GradientStop Color="#19FFFFFF" Offset="1"/>
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="ChipFill" Color="#8C0E1E33"/>
+    <SolidColorBrush x:Key="ChipEdge" Color="#47FFFFFF"/>
+    <SolidColorBrush x:Key="BtnFill" Color="#990E1E33"/>
+    <SolidColorBrush x:Key="BtnEdge" Color="#52FFFFFF"/>
+    <SolidColorBrush x:Key="OnFill" Color="#662BE08F"/>
+    <SolidColorBrush x:Key="OnEdge" Color="#992BE08F"/>
 </ResourceDictionary>

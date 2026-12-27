@@ -1,571 +1,648 @@
-<Window x:Class="SudaLink.MainWindow"
-        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
-        xmlns:controls="clr-namespace:SudaLink.Controls"
-        Title="SudaLink" Width="488" Height="718" MinWidth="448" MinHeight="608"
-        WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="CanResize"
-        AllowsTransparency="True" Background="#00000000" FontFamily="Microsoft YaHei UI"
-        TextOptions.TextFormattingMode="Ideal" UseLayoutRounding="True"
-        Closing="OnWindowClosing" Closed="OnWindowClosed" StateChanged="OnWindowStateChanged">
-
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework" xmlns:lg="https://liquid-glass-engineering.vercel.app/wpf" x:Class="SudaLink.MainWindow" Title="SudaLink" Width="516" Height="748" MinWidth="448" MinHeight="556" WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="CanResize" Background="{DynamicResource WindowBase}" Foreground="{DynamicResource Ink}" FontFamily="Microsoft YaHei UI, Segoe UI Variable Text, Segoe UI" TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="ClearType" TextOptions.TextHintingMode="Fixed" UseLayoutRounding="True" SnapsToDevicePixels="True" Closing="OnWindowClosing" Closed="OnWindowClosed" StateChanged="OnWindowStateChanged">
     <shell:WindowChrome.WindowChrome>
-        <shell:WindowChrome CaptionHeight="44" ResizeBorderThickness="8" CornerRadius="0"
-                            GlassFrameThickness="0" UseAeroCaptionButtons="False"/>
+        <shell:WindowChrome CaptionHeight="46" ResizeBorderThickness="7" CornerRadius="34" GlassFrameThickness="0" UseAeroCaptionButtons="False"/>
     </shell:WindowChrome.WindowChrome>
-
     <Window.Resources>
-        <Storyboard x:Key="StatusPulse" RepeatBehavior="Forever">
-            <DoubleAnimation Storyboard.TargetName="HaloScale" Storyboard.TargetProperty="ScaleX"
-                             From="1" To="2.6" Duration="0:0:1.2" RepeatBehavior="Forever"
-                             EasingFunction="{StaticResource EaseOut}"/>
-            <DoubleAnimation Storyboard.TargetName="HaloScale" Storyboard.TargetProperty="ScaleY"
-                             From="1" To="2.6" Duration="0:0:1.2" RepeatBehavior="Forever"
-                             EasingFunction="{StaticResource EaseOut}"/>
-            <DoubleAnimation Storyboard.TargetName="StatusHalo" Storyboard.TargetProperty="Opacity"
-                             From="0.5" To="0" Duration="0:0:1.2" RepeatBehavior="Forever"
-                             EasingFunction="{StaticResource EaseOut}"/>
-        </Storyboard>
-
-        <Storyboard x:Key="Entrance">
-            <DoubleAnimation Storyboard.TargetName="ContentRoot" Storyboard.TargetProperty="Opacity"
-                             From="0" To="1" Duration="0:0:0.28" EasingFunction="{StaticResource EaseOut}"/>
-            <DoubleAnimation Storyboard.TargetName="ContentShift" Storyboard.TargetProperty="Y"
-                             From="12" To="0" Duration="0:0:0.38" EasingFunction="{StaticResource EaseOut}"/>
-        </Storyboard>
+        <Style x:Key="Dot" TargetType="RadioButton">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Grid Background="Transparent" Width="23" Height="32">
+                            <Border x:Name="Mark" Width="6" Height="6" CornerRadius="4" Background="#ABFFFFFF"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Mark" Property="Background" Value="White"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Mark" Property="Width" Value="17"/>
+                                <Setter TargetName="Mark" Property="Background" Value="White"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="ScenicTile" TargetType="RadioButton">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="3,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <StackPanel>
+                            <Border Name="Outline" Padding="2" BorderThickness="2" CornerRadius="14" BorderBrush="Transparent">
+                                <Border Height="51" Background="{TemplateBinding Background}" CornerRadius="10"/>
+                            </Border>
+                            <TextBlock Name="Label" Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Foreground="{DynamicResource Sub}" HorizontalAlignment="Center" FontSize="13" Margin="0,5,0,2"/>
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Outline" Property="BorderBrush" Value="{DynamicResource Sub}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Outline" Property="BorderBrush" Value="{DynamicResource CampusInk}"/>
+                                <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource CampusInk}"/>
+                                <Setter TargetName="Label" Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
-
-    <Window.Triggers>
-        <EventTrigger RoutedEvent="Loaded">
-            <BeginStoryboard Storyboard="{StaticResource Entrance}"/>
-        </EventTrigger>
-    </Window.Triggers>
-
-    <!-- 窗口本体是一块 20px 圆角的玻璃。分层透明窗口自绘圆角、光边与投影，
-         不再依赖 DWM 的 8px 系统圆角（外圈比内圈还尖，这就是“四角丑”的来源）。
-         背景必须用 #00000000（透明黑）而不是 Transparent：圆角边缘的抗锯齿
-         会把透明基色混进合成，白基色就会在四角留下白点（见 4.7.0 的教训）。 -->
-    <Grid x:Name="Frame">
-        <!-- 投影：单独一块圆角矩形上效果 —— 便宜，也不会把整个内容卷进效果缓存 -->
-        <Border x:Name="ShadowHost" Margin="14,10,14,20" CornerRadius="20"
-                Background="{DynamicResource WindowBase}" IsHitTestVisible="False"
-                Effect="{DynamicResource WindowShadow}"/>
-
-        <Border x:Name="Shell" Margin="14,10,14,20" CornerRadius="20"
-                Background="{DynamicResource WindowBase}">
-            <Grid x:Name="ShellBody">
-        <!-- 玻璃的底衬：一张有结构的壁纸。
-             玻璃要被“看见”，背后必须有能被模糊掉的细节 —— 纯渐变模糊前后没有差别。 -->
-        <Grid x:Name="Backdrop" ClipToBounds="True">
-            <Image x:Name="BackdropImage" Stretch="UniformToFill"
-                   RenderOptions.BitmapScalingMode="HighQuality"/>
-            <Rectangle Fill="{DynamicResource BackdropVeil}" IsHitTestVisible="False"/>
-        </Grid>
-
-        <!-- 窗口外缘光边：上受光、下沉影，圆角是从这里“立”起来的 -->
-        <Border x:Name="ShellRim" CornerRadius="20" BorderThickness="1" IsHitTestVisible="False"
-                BorderBrush="{DynamicResource ShellRim}"/>
-
-        <Grid x:Name="ContentRoot">
-            <Grid.RenderTransform>
-                <TranslateTransform x:Name="ContentShift" Y="0"/>
-            </Grid.RenderTransform>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="48"/>
-                <RowDefinition Height="*"/>
-                <RowDefinition Height="Auto"/>
-            </Grid.RowDefinitions>
-
-            <!-- 顶部：品牌 + 窗口按钮 -->
-            <Grid Grid.Row="0" Margin="20,0,14,0">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Image Source="Assets/suda-logo.png" Width="22" Height="22"
-                           RenderOptions.BitmapScalingMode="HighQuality" ToolTip="作者：溪边木"/>
-                    <TextBlock Text="SudaLink" FontSize="13" FontWeight="SemiBold" Margin="9,0,0,0"
-                               VerticalAlignment="Center" Foreground="{DynamicResource Ink}"/>
-                    <Border Style="{StaticResource Tag}" Margin="9,0,0,0" Padding="7,1">
-                        <TextBlock Text="苏大校园网" FontSize="9" Foreground="{DynamicResource Sub}"/>
-                    </Border>
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
-                            shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                    <Button x:Name="MinButton" Style="{StaticResource Caption}" Click="MinimizeWindow" ToolTip="最小化到托盘">
-                        <TextBlock Text="&#xE921;" FontFamily="Segoe MDL2 Assets" FontSize="9"/>
-                    </Button>
-                    <Button x:Name="MaxButton" Style="{StaticResource Caption}" Click="MaximizeWindow" ToolTip="最大化">
-                        <TextBlock Text="&#xE922;" FontFamily="Segoe MDL2 Assets" FontSize="9"/>
-                    </Button>
-                    <Button x:Name="CloseButton" Style="{StaticResource CaptionClose}" Click="CloseWindow" ToolTip="关闭">
-                        <TextBlock Text="&#xE8BB;" FontFamily="Segoe MDL2 Assets" FontSize="9"/>
-                    </Button>
-                </StackPanel>
-            </Grid>
-
-            <!-- 页面 -->
-            <Grid Grid.Row="1" Margin="20,8,20,0">
-
-                <!-- 概览 -->
-                <Grid x:Name="DashboardPage">
+    <Grid x:Name="ShellBody">
+        <lg:GlassScene x:Name="Scene" lg:GlassScene.Material="Clear" lg:GlassScene.Motion="Reduced" lg:GlassScene.Appearance="Dark">
+            <lg:GlassScene.Content>
+                <Grid Background="{DynamicResource WindowBase}" ClipToBounds="True">
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
-
-                    <!-- 状态卡：只讲一件事，字号拉开 -->
-                    <controls:GlassPanel x:Name="StatusCard" Grid.Row="0" CornerRadius="14" Padding="22,20"
-                                         Backdrop="{Binding ElementName=BackdropImage}"
-                                         Fill="{DynamicResource GlassStrong}">
+                    <!-- 前景向上伸入校区画面，图层在原画的地面部分交叠。 -->
+                    <Grid Name="Ground" Grid.Row="1" ClipToBounds="True" Margin="0,-30,0,0">
+                        <Image Name="GroundImage" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                        <Border Name="GroundVeil"/>
+                    </Grid>
+                    <Grid Name="Scenery" Background="{DynamicResource CampusSky}" Height="256" ClipToBounds="True">
+                        <Grid.OpacityMask>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                <GradientStop Color="#FFFFFFFF" Offset="0.89"/>
+                                <GradientStop Color="#00FFFFFF" Offset="1"/>
+                            </LinearGradientBrush>
+                        </Grid.OpacityMask>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition/>
+                        </Grid.ColumnDefinitions>
+                        <Image Name="BackdropImage" Grid.Column="1" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                        <Border Grid.ColumnSpan="3" Name="NightShade" Background="#09152E" Opacity="0"/>
+                    </Grid>
+                    <Border Grid.Row="0">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                <GradientStop Color="#B0061429"/>
+                                <GradientStop Color="#00061429" Offset="0.32"/>
+                            </LinearGradientBrush>
+                        </Border.Background>
+                    </Border>
+                    <!-- 校区标注的阴影跨过接缝，保持固定高度，不随窗口拉长。 -->
+                    <Border Grid.Row="0" Height="120" Margin="0,0,0,-26" VerticalAlignment="Bottom">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                <GradientStop Color="#00061429"/>
+                                <GradientStop Color="#A8061429" Offset="0.55"/>
+                                <GradientStop Color="#88061429" Offset="0.63"/>
+                                <GradientStop Color="#00061429" Offset="1"/>
+                            </LinearGradientBrush>
+                        </Border.Background>
+                    </Border>
+                </Grid>
+            </lg:GlassScene.Content>
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <Grid Name="Header" Height="256">
+                    <DockPanel VerticalAlignment="Top" Height="46" Margin="21,1,15,0">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                            <Button x:Name="MinButton" Style="{StaticResource Caption}" Foreground="White" Click="MinimizeWindow" ToolTip="最小化到托盘">
+                                <TextBlock Text="" FontFamily="Segoe MDL2 Assets" FontSize="10"/>
+                            </Button>
+                            <Button x:Name="MaxButton" Style="{StaticResource Caption}" Foreground="White" Click="MaximizeWindow" ToolTip="最大化">
+                                <TextBlock x:Name="MaxGlyph" Text="" FontFamily="Segoe MDL2 Assets" FontSize="10"/>
+                            </Button>
+                            <Button x:Name="CloseButton" Style="{StaticResource CaptionClose}" Foreground="White" Click="CloseWindow" ToolTip="退出">
+                                <TextBlock Text="" FontFamily="Segoe MDL2 Assets" FontSize="10"/>
+                            </Button>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Border Width="24" Height="24" CornerRadius="12" Background="White" Padding="1">
+                                <Image Source="Assets/suda-logo.png"/>
+                            </Border>
+                            <TextBlock Text="SudaLink" Foreground="White" FontFamily="Segoe UI Variable Display, Segoe UI" VerticalAlignment="Center" Margin="8,0" FontWeight="SemiBold" FontSize="17"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel VerticalAlignment="Bottom" Margin="24,0,20,10" MaxWidth="640">
+                        <StackPanel Name="CampusDots" Orientation="Horizontal" DockPanel.Dock="Right"/>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="" VerticalAlignment="Center" Foreground="White" FontSize="14" Margin="0,1,6,0"/>
+                            <TextBlock Name="CampusName" Foreground="White" VerticalAlignment="Center" FontSize="14" FontWeight="SemiBold"/>
+                            <TextBlock Name="Landmark" Foreground="#EDFFFFFF" VerticalAlignment="Center" FontSize="13" Margin="10,0,0,0"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Grid>
+                <Grid Grid.Row="1" MaxWidth="624" Margin="22,16,22,0">
+                    <ScrollViewer Name="DashboardPage" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel>
+                            <Border Style="{StaticResource GroupCard}" Margin="0,0,0,12" Padding="16,10,14,12">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,5">
+                                        <lg:GlassButton Name="ConnectButton" DockPanel.Dock="Right" Content="检测网络" Click="ConnectNow" Size="Large" VerticalAlignment="Center" Tint="#BD2548"/>
+                                        <Grid DockPanel.Dock="Left" Width="21" Margin="0,0,9,0">
+                                            <Ellipse Name="StatusHalo" Width="21" Height="21"/>
+                                            <Ellipse Name="StatusDot" Width="11" Height="11"/>
+                                        </Grid>
+                                        <TextBlock Name="StatusTitle" Text="正在检测" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="29" FontWeight="Bold"/>
+                                    </DockPanel>
+                                    <TextBlock Name="StatusMessage" Margin="1,0" FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource Sub}"/>
+                                    <TextBlock Name="StatusMeta" Margin="1,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
+                                </StackPanel>
+                            </Border>
+                            <Grid>
+                                <!-- 透镜、可调底色、内容分层。文字与复制按钮不参与透明度合成。 -->
+                                <lg:GlassSurface Radius="22" Material="Clear" IsHitTestVisible="False" Focusable="False" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+                                <Border Style="{StaticResource GroupCard}" CornerRadius="22" Padding="4,16">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="1.7*"/>
+                                            <ColumnDefinition/>
+                                            <ColumnDefinition/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" BorderBrush="{DynamicResource LineSoft}" BorderThickness="0,0,0,0">
+                                            <Button Click="CopyLocalIp" ToolTip="复制本机 IP" Cursor="Hand" Foreground="{DynamicResource Ink}" AutomationProperties.Name="复制本机 IP">
+                                                <Button.Template>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <Border Background="Transparent">
+                                                            <ContentPresenter/>
+                                                        </Border>
+                                                    </ControlTemplate>
+                                                </Button.Template>
+                                                <StackPanel HorizontalAlignment="Center">
+                                                    <TextBlock FontSize="13" Text="本机 IP" HorizontalAlignment="Center" Foreground="{DynamicResource Muted}"/>
+                                                    <TextBlock Name="LocalIpText" FontSize="17" FontFamily="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI" Margin="0,4,0,0" FontWeight="SemiBold" Text="—" HorizontalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </Border>
+                                        <Border Grid.Column="1" BorderBrush="{DynamicResource LineSoft}" BorderThickness="1,0,0,0">
+                                            <StackPanel HorizontalAlignment="Center">
+                                                <TextBlock FontSize="13" Text="网关延迟" HorizontalAlignment="Center" Foreground="{DynamicResource Muted}"/>
+                                                <TextBlock Name="GatewayPingText" FontSize="18" FontFamily="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI" Margin="0,4,0,0" FontWeight="SemiBold" Text="—" HorizontalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Grid.Column="2" BorderBrush="{DynamicResource LineSoft}" BorderThickness="1,0,0,0">
+                                            <StackPanel HorizontalAlignment="Center">
+                                                <TextBlock FontSize="13" Text="今日重连" HorizontalAlignment="Center" Foreground="{DynamicResource Muted}"/>
+                                                <TextBlock Name="ReconnectTodayText" FontSize="18" FontFamily="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI" Margin="0,4,0,0" FontWeight="SemiBold" Text="—" HorizontalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                            <Border Style="{StaticResource GroupCard}" Margin="0,12,0,0" Padding="6,2">
+                                <StackPanel>
+                                    <Button Name="AccountButton" Height="57" Style="{StaticResource RowAction}" Click="GoAccounts">
+                                        <DockPanel Margin="3,0">
+                                            <Border DockPanel.Dock="Left" Width="26" Height="26" Background="#347BC9" CornerRadius="8" VerticalAlignment="Center" Margin="0,0,12,0">
+                                                <TextBlock FontFamily="Segoe MDL2 Assets" Text="" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="15" Foreground="White"/>
+                                            </Border>
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Border Name="CurrentCarrierTag">
+                                                    <TextBlock Name="CurrentCarrier" FontSize="14" Foreground="{DynamicResource Muted}"/>
+                                                </Border>
+                                                <TextBlock Name="CurrentNumber" MaxWidth="145" TextTrimming="CharacterEllipsis" FontSize="14" Margin="8,0" Foreground="{DynamicResource Sub}"/>
+                                                <TextBlock Text="›" FontSize="16" Foreground="{DynamicResource Muted}"/>
+                                            </StackPanel>
+                                            <TextBlock Name="AccountTitle" VerticalAlignment="Center" Foreground="{DynamicResource Ink}" FontSize="15" Text="首选账号"/>
+                                        </DockPanel>
+                                    </Button>
+                                    <Border Height="1" Margin="47,0,0,0" Background="{DynamicResource LineSoft}"/>
+                                    <Button Name="PauseButton" Height="57" Style="{StaticResource RowAction}" Click="TogglePause">
+                                        <DockPanel Margin="3,0">
+                                            <Border DockPanel.Dock="Left" Width="26" Height="26" Background="#158366" CornerRadius="8" VerticalAlignment="Center" Margin="0,0,12,0">
+                                                <TextBlock FontFamily="Segoe MDL2 Assets" Text="" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="15" Foreground="White"/>
+                                            </Border>
+                                            <lg:GlassSwitch DockPanel.Dock="Right" IsHitTestVisible="False" Focusable="False" Tint="#14996C" Name="PauseIndicator"/>
+                                            <TextBlock Name="PauseTitle" VerticalAlignment="Center" Foreground="{DynamicResource Ink}" FontSize="15" Text="自动重连"/>
+                                        </DockPanel>
+                                    </Button>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                    <Border Name="LogsPage" Visibility="Collapsed" Style="{StaticResource GroupCard}" Padding="0">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
-
-                            <Grid Grid.Row="0">
+                            <Grid Grid.Row="0" Margin="16,14,8,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Grid Width="14" Height="14" VerticalAlignment="Center" Margin="0,0,10,0">
-                                        <Ellipse x:Name="StatusHalo" Width="14" Height="14" Fill="{DynamicResource Muted}"
-                                                 Opacity="0" RenderTransformOrigin="0.5,0.5">
-                                            <Ellipse.RenderTransform>
-                                                <ScaleTransform x:Name="HaloScale" ScaleX="1" ScaleY="1"/>
-                                            </Ellipse.RenderTransform>
-                                        </Ellipse>
-                                        <Ellipse x:Name="StatusDot" Width="10" Height="10" Fill="{DynamicResource Muted}"/>
-                                    </Grid>
-                                    <TextBlock x:Name="StatusTitle" Text="正在检测网络" FontSize="23"
-                                               FontWeight="SemiBold" Foreground="{DynamicResource Ink}"
-                                               VerticalAlignment="Center"/>
+                                    <TextBlock Text="连接日志" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Button Content="文件夹" Style="{StaticResource BtnText}" Click="OpenLogFolder" ToolTip="打开日志文件夹"/>
+                                    <Button Content="复制" Style="{StaticResource BtnText}" Click="CopyLogs"/>
+                                    <Button Content="清空" Style="{StaticResource BtnText}" Click="ClearLogs" Margin="4,0,0,0"/>
                                 </StackPanel>
                             </Grid>
-
-                            <Grid Grid.Row="1" Margin="24,7,0,0">
-                                <TextBlock x:Name="StatusMessage" Text="正在检测网络连接" FontSize="12"
-                                           Foreground="{DynamicResource Sub}" VerticalAlignment="Center"
-                                           TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
-                                <TextBlock x:Name="StatusMeta" Text="尚未检测" FontSize="10"
-                                           Foreground="{DynamicResource Muted}" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center"/>
-                            </Grid>
-
-                            <Grid Grid.Row="2" Margin="24,14,0,0">
-                                <Border Background="{DynamicResource SurfaceSoft}" CornerRadius="10" Padding="9,4"
-                                        HorizontalAlignment="Left">
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock x:Name="CurrentNumber" Text="未选择账号" FontSize="11"
-                                                   FontWeight="SemiBold" Foreground="{DynamicResource InkSoft}"/>
-                                        <Border x:Name="CurrentCarrierTag" Style="{StaticResource Tag}" Margin="6,0,0,0"
-                                                Padding="6,0" Visibility="Collapsed">
-                                            <TextBlock x:Name="CurrentCarrier" FontSize="9"
-                                                       Foreground="{DynamicResource Sub}"/>
-                                        </Border>
-                                    </StackPanel>
-                                </Border>
-                                <TextBlock x:Name="HotspotStatus" Text="" FontSize="9.5"
-                                           Foreground="{DynamicResource Muted}" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center"/>
-                            </Grid>
+                            <ListBox x:Name="LogsList" Grid.Row="1" Background="Transparent" BorderThickness="0" Margin="12,2,4,2" ItemContainerStyle="{StaticResource LogRow}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="4,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="68"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Timestamp, StringFormat=HH:mm:ss}" FontSize="12" FontFamily="Consolas, Microsoft YaHei UI" Foreground="{DynamicResource Muted}" Margin="0,1,0,0"/>
+                                            <Ellipse x:Name="LevelDot" Grid.Column="1" Width="6" Height="6" Fill="{DynamicResource Muted}" VerticalAlignment="Top" Margin="0,5,10,0"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding Message}" FontSize="14" Foreground="{DynamicResource InkSoft}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
+                                        </Grid>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding Level}" Value="警告">
+                                                <Setter TargetName="LevelDot" Property="Fill" Value="{DynamicResource Warn}"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Level}" Value="错误">
+                                                <Setter TargetName="LevelDot" Property="Fill" Value="{DynamicResource Danger}"/>
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <TextBlock Grid.Row="1" Text="暂无活动记录" FontSize="13" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Items.Count, ElementName=LogsList}" Value="0">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <Border Grid.Row="2" BorderBrush="{DynamicResource LineSoft}" BorderThickness="0,1,0,0" Padding="16,10,16,12">
+                                <TextBlock x:Name="LogsFooter" Text="网关 10.9.1.3" FontSize="13" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"/>
+                            </Border>
                         </Grid>
-                    </controls:GlassPanel>
-
-                    <!-- 三块功能瓷片：常用动作挪到手指够得着的地方 -->
-                    <Grid Grid.Row="1" Margin="0,14,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="8"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="8"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-
-                        <Button x:Name="ConnectButton" Grid.Column="0" Style="{StaticResource TileAccent}"
-                                Click="ConnectNow" ToolTip="立即检测并连接校园网">
-                            <StackPanel HorizontalAlignment="Center">
-                                <TextBlock Text="&#xE945;" FontFamily="Segoe MDL2 Assets" FontSize="15"
-                                           HorizontalAlignment="Center"/>
-                                <TextBlock Text="立即连接" FontSize="10.5" Margin="0,7,0,0" HorizontalAlignment="Center"/>
-                            </StackPanel>
-                        </Button>
-
-                        <Button x:Name="PauseButton" Grid.Column="2" Style="{StaticResource TileOn}"
-                                Click="TogglePause" ToolTip="点击暂停自动重连">
-                            <StackPanel HorizontalAlignment="Center">
-                                <TextBlock Text="&#xE895;" FontFamily="Segoe MDL2 Assets" FontSize="15"
-                                           HorizontalAlignment="Center"/>
-                                <TextBlock x:Name="PauseText" Text="重连守护中" FontSize="10.5"
-                                           Margin="0,7,0,0" HorizontalAlignment="Center"/>
-                            </StackPanel>
-                        </Button>
-
-                        <Button x:Name="HotspotButton" Grid.Column="4" Style="{StaticResource TileOff}"
-                                Click="StartHotspot" ToolTip="点击开启移动热点">
-                            <StackPanel HorizontalAlignment="Center">
-                                <TextBlock Text="&#xE701;" FontFamily="Segoe MDL2 Assets" FontSize="15"
-                                           HorizontalAlignment="Center"/>
-                                <TextBlock x:Name="HotspotText" Text="热点未开启" FontSize="10.5"
-                                           Margin="0,7,0,0" HorizontalAlignment="Center"/>
-                            </StackPanel>
-                        </Button>
-                    </Grid>
-
-                    <!-- 最近活动：第二块玻璃，页面有层次，玻璃也才看得出来 -->
-                    <controls:GlassPanel Grid.Row="2" Margin="0,14,0,0" CornerRadius="14" Padding="0"
-                                         Fill="{DynamicResource GlassSoft}" Backdrop="{Binding ElementName=BackdropImage}">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
-
-                        <Border Grid.Row="0" Background="{DynamicResource BandFill}" CornerRadius="14,14,0,0"
-                                BorderBrush="{DynamicResource LineSoft}" BorderThickness="0,0,0,1"
-                                Padding="14,11,8,9">
-                            <Grid>
-                                <TextBlock Text="最近活动" FontSize="10.5" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource Sub}" VerticalAlignment="Center"/>
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                    <Button Content="复制" Style="{StaticResource Link}" Click="CopyLogs"/>
-                                    <Button Content="清空" Style="{StaticResource Link}" Click="ClearLogs"
-                                            Margin="2,0,0,0"/>
+                    </Border>
+                    <ScrollViewer x:Name="AccountsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <Grid Margin="4,8,4,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,12,0">
+                                    <TextBlock Text="账号" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource Ink}"/>
+                                    <TextBlock Text="下次登录时优先用这个账号" FontSize="13" Foreground="{DynamicResource Ink}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
                                 </StackPanel>
+                                <Button Grid.Column="1" Content="＋ 添加账号" Style="{StaticResource BtnPrimary}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="NewAccount"/>
                             </Grid>
-                        </Border>
-
-                        <ListBox x:Name="LogsList" Grid.Row="1" Background="Transparent" BorderThickness="0"
-                                 Margin="12,6,4,4" ItemContainerStyle="{StaticResource LogRow}"
-                                 VerticalAlignment="Top"
-                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                 VirtualizingPanel.ScrollUnit="Pixel">
-                            <ListBox.OpacityMask>
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                    <GradientStop Color="#FFFFFFFF" Offset="0"/>
-                                    <GradientStop Color="#FFFFFFFF" Offset="0.82"/>
-                                    <GradientStop Color="#00FFFFFF" Offset="1"/>
-                                </LinearGradientBrush>
-                            </ListBox.OpacityMask>
-                            <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <Grid Margin="0,5">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="46"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="{Binding Timestamp, StringFormat=HH:mm:ss}" FontSize="9.5"
-                                                   Foreground="{DynamicResource Muted}" Margin="0,1,0,0"/>
-                                        <Ellipse x:Name="LevelDot" Grid.Column="1" Width="5" Height="5"
-                                                 Fill="{DynamicResource Muted}" VerticalAlignment="Top" Margin="0,6,8,0"/>
-                                        <TextBlock Grid.Column="2" Text="{Binding Message}" FontSize="11.5"
-                                                   Foreground="{DynamicResource Ink}" TextWrapping="Wrap"/>
-                                    </Grid>
-                                    <DataTemplate.Triggers>
-                                        <DataTrigger Binding="{Binding Level}" Value="警告">
-                                            <Setter TargetName="LevelDot" Property="Fill" Value="{DynamicResource Warn}"/>
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding Level}" Value="错误">
-                                            <Setter TargetName="LevelDot" Property="Fill" Value="{DynamicResource Danger}"/>
-                                        </DataTrigger>
-                                    </DataTemplate.Triggers>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
-
-                        <Border Grid.Row="2" Background="{DynamicResource BandFill}" CornerRadius="0,0,14,14"
-                                BorderBrush="{DynamicResource LineSoft}" BorderThickness="0,1,0,0"
-                                Padding="14,8,10,10">
-                            <TextBlock x:Name="LogsFooter" Text="网关 10.9.1.3" FontSize="9"
-                                       Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"/>
-                        </Border>
-                    </Grid>
-                    </controls:GlassPanel>
-                </Grid>
-
-                <!-- 账号 -->
-                <ScrollViewer x:Name="AccountsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-                    <StackPanel>
-                        <controls:GlassPanel CornerRadius="14" Padding="10,8" Fill="{DynamicResource GlassStrong}" Backdrop="{Binding ElementName=BackdropImage}">
-                            <Grid>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="Auto"/>
-                                </Grid.RowDefinitions>
-                                <Grid Margin="8,2,4,1">
-                                    <TextBlock Text="全部账号" FontSize="10.5" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource Sub}" VerticalAlignment="Center"/>
-                                    <Button Content="添加" Style="{StaticResource Link}" Foreground="{DynamicResource Accent}"
-                                            HorizontalAlignment="Right" Click="NewAccount"/>
-                                </Grid>
-                                <ListBox x:Name="AccountsList" Grid.Row="1" Background="Transparent"
-                                         BorderThickness="0" Margin="0,0,2,0"
-                                         ItemContainerStyle="{StaticResource Row}"
-                                         SelectionChanged="AccountSelected"
-                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                         ScrollViewer.VerticalScrollBarVisibility="Disabled">
-                                    <ListBox.ItemTemplate>
-                                        <DataTemplate>
-                                            <Grid>
-                                                <StackPanel VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding Number}" FontSize="12.5" FontWeight="SemiBold"
-                                                               Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis"/>
-                                                    <TextBlock Text="{Binding DisplayDetails}" FontSize="10"
-                                                               Foreground="{DynamicResource Muted}" Margin="0,1,0,0"/>
-                                                </StackPanel>
-                                                <Border Style="{StaticResource Tag}" HorizontalAlignment="Right"
-                                                        VerticalAlignment="Center" Background="{DynamicResource SelFill}"
-                                                        Visibility="{Binding IsCurrent, Converter={StaticResource BoolToVisibility}}">
-                                                    <TextBlock Text="当前" FontSize="9" Foreground="{DynamicResource Accent}"/>
-                                                </Border>
-                                            </Grid>
-                                        </DataTemplate>
-                                    </ListBox.ItemTemplate>
-                                </ListBox>
-                                <TextBlock Grid.Row="1" Text="还没有账号，点击右上角「添加」开始"
-                                           FontSize="10.5" Foreground="{DynamicResource Muted}"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,16"
-                                           IsHitTestVisible="False">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding Items.Count, ElementName=AccountsList}" Value="0">
-                                                    <Setter Property="Visibility" Value="Visible"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                            </Grid>
-                        </controls:GlassPanel>
-
-                        <controls:GlassPanel Margin="0,10,0,0" CornerRadius="14" Padding="18,16"
-                                             Fill="{DynamicResource GlassStrong}" Backdrop="{Binding ElementName=BackdropImage}">
-                            <StackPanel>
-                                <TextBlock x:Name="EditorTitle" Text="添加账号" FontSize="13.5" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource Ink}"/>
-                                <TextBlock x:Name="EditorHint" Text="填写学号并选择运营商即可" FontSize="10.5"
-                                           Foreground="{DynamicResource Muted}" Margin="0,3,0,16"/>
-
-                                <TextBlock Text="学号" FontSize="11.5" Foreground="{DynamicResource Sub}" Margin="0,0,0,6"/>
-                                <TextBox x:Name="AccountNumberInput" Style="{StaticResource Field}" MaxLength="32"/>
-
-                                <TextBlock Text="运营商" FontSize="11.5" Foreground="{DynamicResource Sub}" Margin="0,14,0,6"/>
-                                <Border Background="{DynamicResource SurfaceSoft}" CornerRadius="15" Padding="3" HorizontalAlignment="Left">
-                                    <StackPanel Orientation="Horizontal">
-                                        <RadioButton x:Name="CarrierCampus" Content="校园网" Style="{StaticResource Segment}"
-                                                     GroupName="Carrier" IsChecked="True"/>
-                                        <RadioButton x:Name="CarrierMobile" Content="移动" Style="{StaticResource Segment}"
-                                                     GroupName="Carrier"/>
-                                        <RadioButton x:Name="CarrierUnicom" Content="联通" Style="{StaticResource Segment}"
-                                                     GroupName="Carrier"/>
-                                        <RadioButton x:Name="CarrierTelecom" Content="电信" Style="{StaticResource Segment}"
-                                                     GroupName="Carrier"/>
-                                    </StackPanel>
-                                </Border>
-
-                                <Grid Margin="0,14,0,6">
-                                    <TextBlock Text="密码" FontSize="11.5" Foreground="{DynamicResource Sub}"/>
-                                    <CheckBox x:Name="ShowPassword" Content="显示密码" Style="{StaticResource Toggle}"
-                                              HorizontalAlignment="Right" Click="TogglePasswordVisibility"/>
-                                </Grid>
+                            <Border Style="{StaticResource GroupCard}" Padding="0">
                                 <Grid>
-                                    <PasswordBox x:Name="PasswordInput" Style="{StaticResource Secret}"/>
-                                    <TextBox x:Name="PasswordVisible" Style="{StaticResource Field}" Visibility="Collapsed"/>
+                                    <ListBox x:Name="AccountsList" Background="Transparent" BorderThickness="0" Margin="8,6" ItemContainerStyle="{StaticResource Row}" SelectionChanged="AccountSelected" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid Margin="6,4">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <Border Width="36" Height="36" CornerRadius="12" Background="{DynamicResource SurfaceSoft}" BorderBrush="{DynamicResource LineSoft}" BorderThickness="1" VerticalAlignment="Center">
+                                                        <TextBlock Text="" FontFamily="Segoe MDL2 Assets" FontSize="14" Foreground="{DynamicResource Sub}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                    </Border>
+                                                    <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Number}" FontSize="15" FontWeight="SemiBold" FontFamily="Consolas, Microsoft YaHei UI" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock Text="{Binding DisplayDetails}" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
+                                                    </StackPanel>
+                                                    <Border Grid.Column="2" Style="{StaticResource Tag}" VerticalAlignment="Center" Background="{DynamicResource SelFill}" Padding="8,2" Visibility="{Binding IsCurrent, Converter={StaticResource BoolToVisibility}}">
+                                                        <TextBlock Text="首选" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource AccentSoft}"/>
+                                                    </Border>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                    <TextBlock Text="还没有保存账号" FontSize="13" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,18" IsHitTestVisible="False">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Items.Count, ElementName=AccountsList}" Value="0">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
                                 </Grid>
-
-                                <Grid Margin="0,16,0,0">
-                                    <StackPanel VerticalAlignment="Center">
-                                        <TextBlock Text="启用此账号" FontSize="12.5" Foreground="{DynamicResource Ink}"/>
-                                        <TextBlock Text="停用后不会参与自动登录" FontSize="10" Foreground="{DynamicResource Muted}"
-                                                   Margin="0,1,0,0"/>
-                                    </StackPanel>
-                                    <CheckBox x:Name="AccountEnabled" Style="{StaticResource Switch}" IsChecked="True"
-                                              HorizontalAlignment="Right"/>
-                                </Grid>
-
-                                <Grid Margin="0,18,0,0">
-                                    <StackPanel Orientation="Horizontal">
-                                        <Button Content="保存账号" Style="{StaticResource Primary}" Width="100" Click="SaveAccount"/>
-                                        <Button Content="设为当前" Style="{StaticResource Ghost}" Width="92"
-                                                Click="SetCurrentAccount" Margin="7,0,0,0"/>
-                                    </StackPanel>
-                                    <Button Content="删除账号" Style="{StaticResource Link}" Foreground="{DynamicResource Danger}"
-                                            HorizontalAlignment="Right" VerticalAlignment="Center" Click="DeleteAccount"/>
-                                </Grid>
-                            </StackPanel>
-                        </controls:GlassPanel>
-                    </StackPanel>
-                </ScrollViewer>
-
-                <!-- 设置 -->
-                <ScrollViewer x:Name="SettingsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-                    <StackPanel>
-                        <controls:GlassPanel CornerRadius="14" Padding="18,4" Fill="{DynamicResource GlassStrong}" Backdrop="{Binding ElementName=BackdropImage}">
-                            <StackPanel>
-                                <Grid Height="52">
-                                    <StackPanel VerticalAlignment="Center">
-                                        <TextBlock Text="外观" FontSize="12" Foreground="{DynamicResource Ink}"/>
-                                        <TextBlock Text="深色稳重，浅色清爽" FontSize="10"
-                                                   Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/>
-                                    </StackPanel>
-                                    <Border Background="{DynamicResource SurfaceSoft}" CornerRadius="15" Padding="3"
-                                            HorizontalAlignment="Right" VerticalAlignment="Center">
-                                        <StackPanel Orientation="Horizontal">
-                                            <RadioButton x:Name="ThemeDark" Content="深色" Style="{StaticResource Segment}"
-                                                         GroupName="Theme" Click="ThemeChanged"/>
-                                            <RadioButton x:Name="ThemeLight" Content="浅色" Style="{StaticResource Segment}"
-                                                         GroupName="Theme" Click="ThemeChanged"/>
-                                        </StackPanel>
-                                    </Border>
-                                </Grid>
-
-                                <Border Height="1" Background="{DynamicResource LineSoft}"/>
-
-                                <Grid Height="52">
-                                    <StackPanel VerticalAlignment="Center">
-                                        <TextBlock Text="自动重连" FontSize="12" Foreground="{DynamicResource Ink}"/>
-                                        <TextBlock Text="检测到未联网时自动登录校园网" FontSize="10"
-                                                   Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/>
-                                    </StackPanel>
-                                    <CheckBox x:Name="AutoReconnectSwitch" Style="{StaticResource Switch}"
-                                              HorizontalAlignment="Right" Click="ToggleAutoReconnect"/>
-                                </Grid>
-
-                                <Border Height="1" Background="{DynamicResource LineSoft}"/>
-
-                                <Grid Height="52">
-                                    <StackPanel VerticalAlignment="Center">
-                                        <TextBlock Text="联网后自动开启热点" FontSize="12" Foreground="{DynamicResource Ink}"/>
-                                        <TextBlock Text="认证成功时自动打开移动热点" FontSize="10"
-                                                   Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/>
-                                    </StackPanel>
-                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                        <Button Content="系统设置" Style="{StaticResource Link}" Click="OpenHotspotSettings"
-                                                Margin="0,0,6,0"/>
-                                        <CheckBox x:Name="AutoHotspotSwitch" Style="{StaticResource Switch}"
-                                                  Click="ToggleAutoHotspot"/>
+                            </Border>
+                            <Border Style="{StaticResource GroupCard}" Margin="0,16,0,0" Padding="0">
+                                <Grid>
+                                    <StackPanel Margin="16,16">
+                                        <TextBlock x:Name="EditorTitle" Text="添加账号" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
+                                        <TextBlock x:Name="EditorHint" Text="填入校园网账号和密码" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,4,0,18"/>
+                                        <TextBlock Text="学号" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Sub}" Margin="0,0,0,7"/>
+                                        <TextBox x:Name="AccountNumberInput" Style="{StaticResource Field}" MaxLength="32"/>
+                                        <TextBlock Text="运营商" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Sub}" Margin="0,16,0,7"/>
+                                        <Border Background="{DynamicResource SurfaceSoft}" CornerRadius="15" Padding="3" BorderBrush="{DynamicResource LineSoft}" BorderThickness="1" HorizontalAlignment="Left">
+                                            <StackPanel Orientation="Horizontal">
+                                                <RadioButton x:Name="CarrierCampus" Content="校园网" Style="{StaticResource Segment}" GroupName="Carrier" IsChecked="True"/>
+                                                <RadioButton x:Name="CarrierMobile" Content="移动" Style="{StaticResource Segment}" GroupName="Carrier"/>
+                                                <RadioButton x:Name="CarrierUnicom" Content="联通" Style="{StaticResource Segment}" GroupName="Carrier"/>
+                                                <RadioButton x:Name="CarrierTelecom" Content="电信" Style="{StaticResource Segment}" GroupName="Carrier"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <Grid Margin="0,16,0,7">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="密码" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Sub}" VerticalAlignment="Center"/>
+                                            <CheckBox x:Name="ShowPassword" Grid.Column="1" Content="显示密码" Style="{StaticResource Toggle}" HorizontalAlignment="Right" Click="TogglePasswordVisibility"/>
+                                        </Grid>
+                                        <Grid>
+                                            <PasswordBox x:Name="PasswordInput" Style="{StaticResource Secret}"/>
+                                            <TextBox x:Name="PasswordVisible" Style="{StaticResource Field}" Visibility="Collapsed"/>
+                                        </Grid>
+                                        <TextBlock Text="密码由当前 Windows 用户加密保存。" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,7,0,0"/>
+                                        <Border Height="1" Background="{DynamicResource LineSoft}" Margin="0,18,0,0"/>
+                                        <Grid Margin="0,14,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                                <TextBlock Text="启用此账号" FontSize="15" Foreground="{DynamicResource Ink}"/>
+                                                <TextBlock Text="关闭后，自动登录会跳过此账号" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                            <lg:GlassSwitch Tint="#14996C" x:Name="AccountEnabled" Grid.Column="1" IsChecked="True" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                        </Grid>
+                                        <Grid Margin="0,20,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Orientation="Horizontal">
+                                                <Button Content="保存" Style="{StaticResource BtnPrimary}" Width="86" Click="SaveAccount"/>
+                                                <Button Content="设为首选" Style="{StaticResource BtnSecondary}" Width="104" Click="SetCurrentAccount" Margin="10,0,0,0"/>
+                                            </StackPanel>
+                                            <Button Grid.Column="1" Content="删除" Style="{StaticResource BtnDanger}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="DeleteAccount"/>
+                                        </Grid>
                                     </StackPanel>
                                 </Grid>
-
-                                <Border Height="1" Background="{DynamicResource LineSoft}"/>
-
-                                <Grid Height="52">
-                                    <StackPanel VerticalAlignment="Center">
-                                        <TextBlock Text="管理员权限" FontSize="12" Foreground="{DynamicResource Ink}"/>
-                                        <TextBlock Text="自动开启热点需要管理员权限" FontSize="10"
-                                                   Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/>
-                                    </StackPanel>
-                                    <Button Content="以管理员身份重启" Style="{StaticResource Ghost}"
-                                            FontSize="11.5" Padding="10,0"
-                                            HorizontalAlignment="Right" VerticalAlignment="Center"
-                                            Click="RelaunchElevated"/>
-                                </Grid>
-
-                                <Border Height="1" Background="{DynamicResource LineSoft}"/>
-
-                                <Grid Height="52">
-                                    <StackPanel VerticalAlignment="Center">
-                                        <TextBlock Text="开机自动启动" FontSize="12" Foreground="{DynamicResource Ink}"/>
-                                        <TextBlock Text="登录 Windows 后在后台静默运行" FontSize="10"
-                                                   Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/>
-                                    </StackPanel>
-                                    <CheckBox x:Name="AutoStartSwitch" Style="{StaticResource Switch}"
-                                              HorizontalAlignment="Right" Click="ToggleAutoStart"/>
-                                </Grid>
-
-                                <Border Height="1" Background="{DynamicResource LineSoft}"/>
-
-                                <Grid Height="62">
-                                    <StackPanel VerticalAlignment="Center">
-                                        <TextBlock Text="检测间隔" FontSize="12" Foreground="{DynamicResource Ink}"/>
-                                        <TextBlock Text="联网正常时的状态轮询频率" FontSize="10"
-                                                   Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/>
-                                    </StackPanel>
-                                    <Border Background="{DynamicResource SurfaceSoft}" CornerRadius="15" Padding="3"
-                                            HorizontalAlignment="Right" VerticalAlignment="Center">
-                                        <StackPanel Orientation="Horizontal">
-                                            <RadioButton x:Name="Interval5" Content="5 秒" Style="{StaticResource Segment}"
-                                                         GroupName="Interval" Click="IntervalChanged"/>
-                                            <RadioButton x:Name="Interval10" Content="10 秒" Style="{StaticResource Segment}"
-                                                         GroupName="Interval" Click="IntervalChanged"/>
-                                            <RadioButton x:Name="Interval30" Content="30 秒" Style="{StaticResource Segment}"
-                                                         GroupName="Interval" Click="IntervalChanged"/>
-                                            <RadioButton x:Name="Interval60" Content="60 秒" Style="{StaticResource Segment}"
-                                                         GroupName="Interval" Click="IntervalChanged"/>
-                                        </StackPanel>
-                                    </Border>
-                                </Grid>
-                            </StackPanel>
-                        </controls:GlassPanel>
-
-                        <controls:GlassPanel CornerRadius="14" Padding="18,14" Margin="0,10,0,0"
-                                             Fill="{DynamicResource GlassStrong}" Backdrop="{Binding ElementName=BackdropImage}">
-                            <Grid>
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="认证网关" FontSize="12" Foreground="{DynamicResource Ink}"/>
-                                    <TextBlock Text="默认 10.9.1.3，仅校内私有地址" FontSize="10"
-                                               Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                    <!-- ============ 设置 ============ -->
+                    <ScrollViewer x:Name="SettingsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock Text="设置" FontSize="27" FontWeight="Bold" Margin="5,5,0,13"/>
+                            <Border Style="{StaticResource GroupCard}" Padding="9,13,9,12">
+                                <StackPanel>
+                                    <TextBlock Text="校区主题" FontSize="15" FontWeight="SemiBold" Margin="8,0,0,9"/>
+                                    <UniformGrid Name="CampusTiles" Rows="1"/>
                                 </StackPanel>
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                    <TextBox x:Name="GatewayInput" Style="{StaticResource Field}" Width="128"/>
-                                    <Button Content="应用" Style="{StaticResource Ghost}" Click="ApplyGateway"
-                                            Margin="7,0,0,0"/>
+                            </Border>
+                            <TextBlock Text="外观" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="14,19,0,8"/>
+                            <Border Style="{StaticResource GroupCard}" Padding="16,3">
+                                <StackPanel>
+                                    <Grid MinHeight="54">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="39"/>
+                                            <ColumnDefinition/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="27" Height="27" CornerRadius="8" Background="#7061B7" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                            <TextBlock Text="" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="White" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,5,7,5">
+                                            <TextBlock Text="颜色模式" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" FontSize="15"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" VerticalAlignment="Center" Orientation="Horizontal">
+                                            <Border Padding="3" Background="{DynamicResource SurfaceSoft}" CornerRadius="13" BorderThickness="1" BorderBrush="{DynamicResource LineSoft}">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <RadioButton Name="ThemeLight" Content="浅色" Style="{StaticResource Segment}" GroupName="Theme" Click="ThemeChanged"/>
+                                                    <RadioButton Name="ThemeDark" Content="深色" Style="{StaticResource Segment}" GroupName="Theme" Click="ThemeChanged"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+                                    </Grid>
+                                    <Border Height="1" Background="{DynamicResource LineSoft}" Margin="39,0,0,0"/>
+                                    <Grid MinHeight="54">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="39"/>
+                                            <ColumnDefinition/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="27" Height="27" CornerRadius="8" Background="#3F77B6" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                            <TextBlock Text="" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="White" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,5,7,5">
+                                            <TextBlock Text="面板不透明度" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" FontSize="15"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" VerticalAlignment="Center" Orientation="Horizontal">
+                                            <lg:GlassSlider Name="OpacitySlider" Tint="#4457B1" Width="134" TickFrequency="1" SmallChange="1" LargeChange="10" IsSnapToTickEnabled="True" ToolTip="向左透出更多风景，向右加深面板底色" AutomationProperties.Name="面板不透明度" VerticalAlignment="Center" ValueChanged="PanelOpacityChanged"/>
+                                            <TextBlock Name="OpacityValue" Width="41" Margin="8,0,0,0" VerticalAlignment="Center" TextAlignment="Right" FontSize="14" Foreground="{DynamicResource Sub}"/>
+                                        </StackPanel>
+                                    </Grid>
                                 </StackPanel>
-                            </Grid>
-                        </controls:GlassPanel>
-
-                        <Grid Margin="6,12,4,0">
-                            <TextBlock Text="设置修改后立即生效并自动保存 · v4.8.1" FontSize="9.5"
-                                       Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
-                            <TextBlock Text="溪边木" FontSize="9.5" Foreground="{DynamicResource Muted}"
-                                       HorizontalAlignment="Right" VerticalAlignment="Center"
-                                       ToolTip="作者：溪边木"/>
-                        </Grid>
-                    </StackPanel>
-                </ScrollViewer>
-            </Grid>
-
-            <!-- 底部浮动玻璃标签栏：全胶囊造型（高 56，圆角 28），是整窗最“液态”的一块 -->
-            <controls:GlassPanel Grid.Row="2" Height="56" Margin="18,10,18,16" CornerRadius="28" Padding="6"
-                                 Fill="{DynamicResource GlassMedium}" Backdrop="{Binding ElementName=BackdropImage}" Shadow="{StaticResource FloatShadow}">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-
-                    <RadioButton x:Name="TabOverview" Style="{StaticResource Tab}" GroupName="Nav"
-                                 IsChecked="True" Click="ShowDashboard">
-                        <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
-                            <TextBlock Text="&#xE80F;" FontFamily="Segoe MDL2 Assets" FontSize="13"
-                                       HorizontalAlignment="Center"/>
-                            <TextBlock Text="概览" FontSize="9.5" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                            </Border>
+                            <TextBlock Text="连接" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="14,19,0,8"/>
+                            <Border Style="{StaticResource GroupCard}" Padding="16,3">
+                                <StackPanel>
+                                    <Grid MinHeight="61">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="39"/>
+                                            <ColumnDefinition/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="27" Height="27" CornerRadius="8" Background="#168B68" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                            <TextBlock Text="" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="White" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,5,7,5">
+                                            <TextBlock Text="自动重连" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" FontSize="15"/>
+                                            <TextBlock Text="掉线后自动登录校园网" Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" VerticalAlignment="Center" Orientation="Horizontal">
+                                            <lg:GlassSwitch Tint="#159669" AutomationProperties.Name="自动重连" x:Name="AutoReconnectSwitch" Click="ToggleAutoReconnect"/>
+                                        </StackPanel>
+                                    </Grid>
+                                    <Border Height="1" Background="{DynamicResource LineSoft}" Margin="39,0,0,0"/>
+                                    <Grid MinHeight="54">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="39"/>
+                                            <ColumnDefinition/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="27" Height="27" CornerRadius="8" Background="#397BDD" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                            <TextBlock Text="" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="White" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,5,7,5">
+                                            <TextBlock Text="检测间隔" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" FontSize="15"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" VerticalAlignment="Center" Orientation="Horizontal">
+                                            <Border Padding="3" Background="{DynamicResource SurfaceSoft}" CornerRadius="13" BorderThickness="1" BorderBrush="{DynamicResource LineSoft}">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <RadioButton Name="Interval5" Content="5 秒" Style="{StaticResource Segment}" GroupName="Interval" Click="IntervalChanged"/>
+                                                    <RadioButton Name="Interval10" Content="10 秒" Style="{StaticResource Segment}" GroupName="Interval" Click="IntervalChanged"/>
+                                                    <RadioButton Name="Interval30" Content="30 秒" Style="{StaticResource Segment}" GroupName="Interval" Click="IntervalChanged"/>
+                                                    <RadioButton Name="Interval60" Content="60 秒" Style="{StaticResource Segment}" GroupName="Interval" Click="IntervalChanged"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+                                    </Grid>
+                                    <Border Height="1" Background="{DynamicResource LineSoft}" Margin="39,0,0,0"/>
+                                    <Grid MinHeight="61">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="39"/>
+                                            <ColumnDefinition/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="27" Height="27" CornerRadius="8" Background="#CB673F" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                            <TextBlock Text="" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="White" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,5,7,5">
+                                            <TextBlock Text="连接通知" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" FontSize="15"/>
+                                            <TextBlock Text="断线或重连成功时提醒我" Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" VerticalAlignment="Center" Orientation="Horizontal">
+                                            <lg:GlassSwitch Tint="#159669" AutomationProperties.Name="连接通知" x:Name="NotifySwitch" Click="ToggleNotify"/>
+                                        </StackPanel>
+                                    </Grid>
+                                    <Border Height="1" Background="{DynamicResource LineSoft}" Margin="39,0,0,0"/>
+                                    <Grid MinHeight="61">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="39"/>
+                                            <ColumnDefinition/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="27" Height="27" CornerRadius="8" Background="#616D85" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                            <TextBlock Text="" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="White" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,5,7,5">
+                                            <TextBlock Text="开机启动" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" FontSize="15"/>
+                                            <TextBlock Text="登录 Windows 后在托盘运行" Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" VerticalAlignment="Center" Orientation="Horizontal">
+                                            <lg:GlassSwitch Tint="#159669" AutomationProperties.Name="开机启动" x:Name="AutoStartSwitch" Click="ToggleAutoStart"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                            <TextBlock Text="移动热点" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="14,19,0,8"/>
+                            <Border Style="{StaticResource GroupCard}" Padding="16,3">
+                                <StackPanel>
+                                    <Grid MinHeight="54">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="39"/>
+                                            <ColumnDefinition/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="27" Height="27" CornerRadius="8" Background="#7163BB" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                            <TextBlock Text="" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="White" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,5,7,5">
+                                            <TextBlock Text="移动热点" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" FontSize="15"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" VerticalAlignment="Center" Orientation="Horizontal">
+                                            <Button Name="HotspotButton" Style="{StaticResource BtnText}" Click="StartHotspot" Content="开启"/>
+                                            <Button Style="{StaticResource BtnText}" Click="OpenHotspotSettings" Content="系统设置"/>
+                                        </StackPanel>
+                                    </Grid>
+                                    <TextBlock Name="HotspotStatus" Foreground="{DynamicResource Sub}" Margin="39,4,0,4" FontSize="13" TextWrapping="Wrap" Visibility="Collapsed"/>
+                                    <Border Height="1" Background="{DynamicResource LineSoft}" Margin="39,0,0,0"/>
+                                    <Grid MinHeight="61">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="39"/>
+                                            <ColumnDefinition/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="27" Height="27" CornerRadius="8" Background="#3778BD" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                            <TextBlock Text="" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="White" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,5,7,5">
+                                            <TextBlock Text="联网后自动开启" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" FontSize="15"/>
+                                            <TextBlock Text="需要管理员权限" Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" VerticalAlignment="Center" Orientation="Horizontal">
+                                            <lg:GlassSwitch Tint="#159669" AutomationProperties.Name="联网后自动开启热点" x:Name="AutoHotspotSwitch" Click="ToggleAutoHotspot"/>
+                                        </StackPanel>
+                                    </Grid>
+                                    <Border Height="1" Background="{DynamicResource LineSoft}" Margin="39,0,0,0"/>
+                                    <Grid MinHeight="54">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="39"/>
+                                            <ColumnDefinition/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="27" Height="27" CornerRadius="8" Background="#5A6680" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                            <TextBlock Text="" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="White" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,5,7,5">
+                                            <TextBlock Text="管理员权限" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" FontSize="15"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" VerticalAlignment="Center" Orientation="Horizontal">
+                                            <Button Name="AdminButton" Content="以管理员身份重启" Style="{StaticResource BtnText}" Click="RelaunchElevated"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                            <TextBlock Text="校园网" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="14,19,0,8"/>
+                            <Border Style="{StaticResource GroupCard}" Padding="16,3">
+                                <StackPanel>
+                                    <Grid MinHeight="61">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="39"/>
+                                            <ColumnDefinition/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="27" Height="27" CornerRadius="8" Background="#447595" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                            <TextBlock Text="" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="White" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,5,7,5">
+                                            <TextBlock Text="认证网关" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" FontSize="15"/>
+                                            <TextBlock Text="默认 10.9.1.3" Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" VerticalAlignment="Center" Orientation="Horizontal">
+                                            <TextBox x:Name="GatewayInput" Style="{StaticResource Field}" Width="126"/>
+                                            <Button Content="应用" Style="{StaticResource BtnText}" Click="ApplyGateway" Margin="6,0,0,0"/>
+                                        </StackPanel>
+                                    </Grid>
+                                    <Border Height="1" Background="{DynamicResource LineSoft}" Margin="39,0,0,0"/>
+                                    <Grid MinHeight="54">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="39"/>
+                                            <ColumnDefinition/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="27" Height="27" CornerRadius="8" Background="#60738C" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                            <TextBlock Text="" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="White" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,5,7,5">
+                                            <TextBlock Text="常用链接" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" FontSize="15"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" VerticalAlignment="Center" Orientation="Horizontal">
+                                            <Button Style="{StaticResource BtnText}" Click="OpenSelfService" Content="自助服务 ↗"/>
+                                            <Button Style="{StaticResource BtnText}" Click="OpenRecharge" Content="充值 ↗"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                            <DockPanel Margin="14,18,14,10">
+                                <TextBlock DockPanel.Dock="Right" Text="溪边木" FontSize="12" Foreground="{DynamicResource Ink}"/>
+                                <TextBlock Text="SudaLink 5.1.1   ·   Ctrl + Alt + S 打开窗口" FontSize="12" Foreground="{DynamicResource Ink}"/>
+                            </DockPanel>
                         </StackPanel>
-                    </RadioButton>
-
-                    <RadioButton x:Name="TabAccounts" Grid.Column="1" Style="{StaticResource Tab}" GroupName="Nav"
-                                 Click="ShowAccounts">
-                        <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
-                            <TextBlock Text="&#xE77B;" FontFamily="Segoe MDL2 Assets" FontSize="13"
-                                       HorizontalAlignment="Center"/>
-                            <TextBlock Text="账号" FontSize="9.5" HorizontalAlignment="Center" Margin="0,3,0,0"/>
-                        </StackPanel>
-                    </RadioButton>
-
-                    <RadioButton x:Name="TabSettings" Grid.Column="2" Style="{StaticResource Tab}" GroupName="Nav"
-                                 Click="ShowSettings">
-                        <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
-                            <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="13"
-                                       HorizontalAlignment="Center"/>
-                            <TextBlock Text="设置" FontSize="9.5" HorizontalAlignment="Center" Margin="0,3,0,0"/>
-                        </StackPanel>
-                    </RadioButton>
+                    </ScrollViewer>
                 </Grid>
-            </controls:GlassPanel>
-        </Grid>
+                <lg:GlassTabBar Grid.Row="2" x:Name="NavBar" MaxWidth="480" Margin="28,12,28,19" MinHeight="54" Material="Regular" Motion="Full" FontSize="15" SelectedIndex="0" SelectionChanged="NavSelectionChanged">
+                    <lg:GlassTabBarItem Content="连接"/>
+                    <lg:GlassTabBarItem Content="账号"/>
+                    <lg:GlassTabBarItem Content="设置"/>
+                    <lg:GlassTabBarItem Content="日志"/>
+                </lg:GlassTabBar>
             </Grid>
-        </Border>
+        </lg:GlassScene>
     </Grid>
 </Window>

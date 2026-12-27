@@ -32,6 +32,9 @@ public sealed partial class PortalAuthenticator : IDisposable
         _internetClient = new HttpClient(new HttpClientHandler
         {
             AllowAutoRedirect = false,
+            // 探测必须直连：走系统代理时，梯子开/关会让"能不能上网"的判定完全失真
+            // （代理通了不代表校园网通，代理挂了也会误判离线、反复重登）。
+            UseProxy = false,
             AutomaticDecompression = DecompressionMethods.All
         })
         {
@@ -67,6 +70,8 @@ public sealed partial class PortalAuthenticator : IDisposable
     }
 
     /// <summary>
+    /// 302 后网关放行有时要十几秒甚至更久（联通出口尤其明显），窗口太短会把
+    /// "已认证、等放行"误判成登录失败并反复重登。ambiguous 时给约 30 秒。
     /// 认证刚通过时网关还需要一点时间放行，立刻探测容易拿到"还没通"的结果；
     /// 但账号密码确实错误时又不该干等，所以重试次数由调用方按"有多不确定"来定。
     /// </summary>
@@ -77,7 +82,7 @@ public sealed partial class PortalAuthenticator : IDisposable
             if (await CheckInternetAsync(cancellationToken))
                 return true;
             if (index < attempts - 1)
-                await Task.Delay(700, cancellationToken);
+                await Task.Delay(1000, cancellationToken);
         }
         return false;
     }
@@ -106,7 +111,11 @@ public sealed partial class PortalAuthenticator : IDisposable
         string localAddress;
         try
         {
+#if SUDALINK_TESTS
+            localAddress = "10.0.0.5"; // Offline fixture, only compiled into the test runner.
+#else
             localAddress = GetLocalIPv4(gateway);
+#endif
         }
         catch (Exception ex) when (ex is SocketException or InvalidOperationException)
         {
@@ -117,6 +126,15 @@ public sealed partial class PortalAuthenticator : IDisposable
         // 直接说清楚，比让用户看着"网关返回 HTTP xxx"猜要好。
         if (localAddress.StartsWith("169.254.", StringComparison.Ordinal))
             return AuthResult.Fail("本机没有拿到校园网 IP，请断开后重新连接 WiFi");
+
+        // 已经在线就别再发登录请求：重复认证可能把现有会话顶掉，
+        // 而且 302 后探测没通时，守护循环每轮都会走到这里。
+        if (await IsGatewayOnlineAsync(gateway, cancellationToken))
+        {
+            return await CheckInternetAsync(cancellationToken)
+                ? AuthResult.Ok("网关已确认在线，网络已连通")
+                : AuthResult.AcceptedButOffline("网关已确认在线，但外网探测未通，等待运营商放行");
+        }
 
         var values = new Dictionary<string, string>
         {
@@ -136,7 +154,9 @@ public sealed partial class PortalAuthenticator : IDisposable
                 $"http://{gateway}:801/eportal/?c=ACSetting&a=Login", content, cancellationToken);
             var status = (int)response.StatusCode;
             var responseText = await ReadBodyAsync(response, cancellationToken);
-            var retCode = ReadRetCode(response.Headers.Location);
+            var destination=response.Headers.Location;
+            if(destination is { IsAbsoluteUri:false }) destination=new Uri(new Uri($"http://{gateway}:801/"),destination);
+            var retCode = ReadRetCode(destination);
 
             // 响应本身能说明问题时先看响应，省掉一次联网探测
             var parsed = ParseLoginResponse(responseText);
@@ -148,10 +168,18 @@ public sealed partial class PortalAuthenticator : IDisposable
             //   · 3xx / 空正文：最没把握，多试几次（网关放行需要一点时间）
             //   · 2xx 但有内容却解析不出结论：只试一次，避免密码错误时干等
             var ambiguous = status is >= 300 and < 400 || string.IsNullOrWhiteSpace(responseText);
-            if (status < 400 && await WaitForInternetAsync(ambiguous ? 3 : 1, cancellationToken))
+            if (status < 400 && await WaitForInternetAsync(ambiguous ? 7 : 1, cancellationToken))
                 return AuthResult.Ok(status is >= 300 and < 400 ? "网关已跳转，网络已连通" : "网关已确认联网");
 
-            return EvaluateLoginResponse(status, responseText, internetReachable: false, retCode);
+            // 探测没通不等于没认证上：再看一眼网关注销页，它说在线就是在线。
+            if (status < 400 && await IsGatewayOnlineAsync(gateway, cancellationToken))
+                return AuthResult.AcceptedButOffline(
+                    $"网关已认证在线（HTTP {status}），但外网探测未通，等待运营商放行");
+
+            if (status < 400 && ambiguous)
+                return new AuthResult(false, "网关已响应，正在复核放行状态", Pending:true);
+            return EvaluateLoginResponse(status, responseText, internetReachable: false, retCode,
+                destination);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -173,7 +201,7 @@ public sealed partial class PortalAuthenticator : IDisposable
     /// 单独抽出来是为了可测：判定逻辑不该只能靠真网关验证。
     /// </summary>
     public static AuthResult EvaluateLoginResponse(int statusCode, string body, bool internetReachable,
-        int? retCode = null)
+        int? retCode = null, Uri? location = null)
     {
         var parsed = ParseLoginResponse(body);
         if (parsed.Success)
@@ -189,12 +217,44 @@ public sealed partial class PortalAuthenticator : IDisposable
             return AuthResult.Fail(retCode switch
             {
                 2 => "网关说本机已在线，但实际仍然上不了网",
-                null => $"网关跳转（HTTP {statusCode}）后网络仍不可用，可能是运营商侧未放行",
-                _ => $"网关跳转（HTTP {statusCode}，RetCode={retCode}）后网络仍不可用"
+                null => $"网关跳转（HTTP {statusCode}）后网络仍不可用，可能是运营商侧未放行{LocationNote(location)}",
+                _ => $"网关跳转（HTTP {statusCode}，RetCode={retCode}）后网络仍不可用{LocationNote(location)}"
             });
 
         return parsed;
     }
+
+    /// <summary>
+    /// 网关首页在已登录时就是注销页，正文有"您已经成功登录"。
+    /// 这是"认证是否通过"最直接的证据，比外网探测可靠。
+    /// </summary>
+    public async Task<bool> IsGatewayOnlineAsync(string gateway, CancellationToken cancellationToken) =>
+        await ReadSessionAsync(gateway,cancellationToken)==true;
+
+    public async Task<bool?> ReadSessionAsync(string gateway, CancellationToken cancellationToken)
+    {
+        ValidateGateway(gateway);
+        try
+        {
+            using var response = await _portalClient.GetAsync($"http://{gateway}/",
+                cancellationToken);
+            if (!response.IsSuccessStatusCode)
+                return null;
+            var body = await ReadBodyAsync(response, cancellationToken);
+            if (body.Contains("已经成功登录", StringComparison.OrdinalIgnoreCase)
+                || body.Contains("注销页", StringComparison.OrdinalIgnoreCase)) return true;
+            if (body.Contains("DDDDD",StringComparison.OrdinalIgnoreCase) && body.Contains("upass",StringComparison.OrdinalIgnoreCase)) return false;
+            return null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException
+                                   or OperationCanceledException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    private static string LocationNote(Uri? location) =>
+        location is null ? string.Empty : $"（跳转至 {location.AbsolutePath}）";
 
     /// <summary>Dr.COM 会把结果码放在跳转地址的查询串里，RetCode=2 通常表示本机已在线。</summary>
     private static int? ReadRetCode(Uri? location)

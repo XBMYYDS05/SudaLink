@@ -2,6 +2,10 @@ using SudaLink;
 
 var tests = new (string Name, Action Run)[]
 {
+    ("校区主题、旧版默认值与配置备份", TestCampusThemes),
+    ("面板不透明度边界、旧值和保存回读", TestPanelOpacity),
+    ("成功正文慢放行", () => WaitingChecks.Run(false)),
+    ("302 注销页慢放行", () => WaitingChecks.Run(true)),
     ("旧配置迁移与密码加密", TestLegacyMigration),
     ("网关成功响应解析", TestSuccessResponses),
     ("网关失败响应解析", TestFailureResponses),
@@ -94,6 +98,16 @@ static void TestRedirectEvaluation()
     // 网关用 RetCode=2 表达"本机已在线"，但若实际仍上不了网，提示要说得更准
     var alreadyOnline = PortalAuthenticator.EvaluateLoginResponse(302, string.Empty, false, retCode: 2);
     Assert(!alreadyOnline.Success && alreadyOnline.Message.Contains("已在线"), "RetCode=2 应提示本机已在线");
+
+    // 302 的跳转地址要进提示，方便定位网关到底把人跳去了哪
+    var withLocation = PortalAuthenticator.EvaluateLoginResponse(302, string.Empty, false,
+        location: new Uri("http://10.9.1.3/3.htm?RetCode=2"));
+    Assert(withLocation.Message.Contains("/3.htm"), "302 提示应带跳转路径");
+
+    // 已认证等放行是独立状态：不是成功，也不是普通失败，守护循环据此不换账号
+    var accepted = AuthResult.AcceptedButOffline("等待放行");
+    Assert(!accepted.Success && accepted.GatewayAccepted, "AcceptedButOffline 应标记 GatewayAccepted");
+    Assert(!AuthResult.Fail("x").GatewayAccepted, "普通失败不应标记 GatewayAccepted");
 }
 
 static void TestAccountOrdering()
@@ -141,4 +155,50 @@ static bool Throws(Action action)
 static void Assert(bool condition, string message)
 {
     if (!condition) throw new InvalidOperationException(message);
+}
+static void TestCampusThemes()
+{
+    string directory = Directory.CreateTempSubdirectory("SudaLink-Theme-").FullName;
+    try
+    {
+        var store = new ConfigStore(directory);
+        File.WriteAllText(store.ConfigPath, """{"Settings":{"Theme":"Dark","PanelOpacity":92,"AutoReconnect":false,"IntervalSeconds":30}}""");
+        var config = store.Load().Config;
+        Assert(config.Settings.Campus=="Dushu","升级时默认校区错误");
+        foreach (var campus in new[] {"Dushu","Tianci","Yangcheng","Future"})
+        {
+            config.Settings.Campus = campus;
+            store.Save(config);
+            var saved = new ConfigStore(directory).Load().Config.Settings;
+            Assert(saved.Campus == campus && saved.Clone().Campus == campus,"主题保存失败");
+            Assert(!saved.AutoReconnect && saved.IntervalSeconds==30 && saved.PanelOpacity==92 && saved.Theme=="Dark","切换主题影响了其他设置");
+        }
+        Assert(File.ReadAllText(store.ConfigPath + ".bak").Contains("Yangcheng"),"未保留上一份配置");
+        File.WriteAllText(store.ConfigPath, """{"Settings":{"Campus":"unknown","PanelOpacity":30}}""");
+        var old = store.Load().Config.Settings;
+        Assert(old.Campus=="Dushu" && old.PanelOpacity==30, "未知主题回退或透明度范围错误");
+    }
+    finally { Directory.Delete(directory,true); }
+}
+
+static void TestPanelOpacity()
+{
+    string directory = Directory.CreateTempSubdirectory("SudaLink-Opacity-").FullName;
+    try
+    {
+        var store = new ConfigStore(directory);
+        Assert(store.Load().Config.Settings.PanelOpacity == 68, "新配置默认值错误");
+        foreach (var (input, expected) in new[] { (-1,20), (20,20), (46,46), (78,78), (88,88), (100,100), (101,100) })
+        {
+            File.WriteAllText(store.ConfigPath, $$"""{"Settings":{"PanelOpacity":{{input}}, "Theme":"Dark","Campus":"Future"} }""");
+            var config = store.Load().Config;
+            Assert(config.Settings.PanelOpacity == expected, $"读取 {input} 后范围不正确");
+            config.Settings.PanelOpacity = input;
+            store.Save(config);
+            var saved = new ConfigStore(directory).Load().Config.Settings;
+            Assert(saved.PanelOpacity == expected && saved.Campus == "Future" && saved.Theme == "Dark",
+                $"保存 {input} 后外观设置异常");
+        }
+    }
+    finally { Directory.Delete(directory, true); }
 }

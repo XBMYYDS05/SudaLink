@@ -92,6 +92,21 @@ public sealed class AppSettings
 
     /// <summary>外观主题：Dark / Light。</summary>
     public string Theme { get; set; } = "Light";
+    public string Campus { get; set; } = "Dushu";
+
+    public const int MinPanelOpacity = 20;
+    public const int MaxPanelOpacity = 100;
+    public const int DefaultPanelOpacity = 68;
+
+    /// <summary>只控制面板填充，文本和控件保持不透明。</summary>
+    public int PanelOpacity { get; set; } = DefaultPanelOpacity;
+
+    /// <summary>断线/重连时弹托盘通知。旧配置无此字段默认开。</summary>
+    public bool NotifyOnDisconnect { get; set; } = true;
+
+    /// <summary>今日重连统计（本地计数）：日期 + 次数，跨天清零。</summary>
+    public string StatsDate { get; set; } = string.Empty;
+    public int ReconnectToday { get; set; }
 
     public AppSettings Clone() => (AppSettings)MemberwiseClone();
 }
@@ -122,7 +137,7 @@ public enum ConnectionStatus
     Online,
     Offline,
     NoCampusNetwork,
-    Authenticating,
+    Authenticating, AwaitingInternet, Verifying,
     Failed,
     Paused
 }
@@ -139,10 +154,16 @@ public sealed record LogEntry(DateTime Timestamp, string Level, string Message)
     public string Display => $"[{Timestamp:HH:mm:ss}]  {Message}";
 }
 
-public sealed record AuthResult(bool Success, string Message)
+public sealed record AuthResult(bool Success, string Message, bool GatewayAccepted = false, bool Pending = false)
 {
     public static AuthResult Ok(string message = "认证成功") => new(true, message);
     public static AuthResult Fail(string message) => new(false, message);
+
+    /// <summary>
+    /// 网关已确认本机在线（注销页/跳转都说明认证通过），只是外网探测还没通。
+    /// 这种情况不该换账号、不该重复发登录请求，等放行即可。
+    /// </summary>
+    public static AuthResult AcceptedButOffline(string message) => new(false, message, GatewayAccepted: true);
 }
 
 public sealed record ConfigLoadResult(AppConfig Config, bool Migrated, string? Warning = null);

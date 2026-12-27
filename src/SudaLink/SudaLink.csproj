@@ -5,13 +5,13 @@
     <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting><UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>SudaLink</AssemblyName>
     <RootNamespace>SudaLink</RootNamespace>
-    <Version>4.8.1</Version>
-    <AssemblyVersion>4.8.1.0</AssemblyVersion>
-    <FileVersion>4.8.1.0</FileVersion>
+    <Version>5.1.1</Version>
+    <AssemblyVersion>5.1.1.0</AssemblyVersion>
+    <FileVersion>5.1.1.0</FileVersion>
     <Product>SudaLink</Product>
     <Description>苏大校园网自动登录助手</Description>
     <ApplicationIcon>Assets\App.ico</ApplicationIcon>
@@ -34,17 +34,24 @@
     <NoWarn>$(NoWarn);WFAC010</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <!-- 单文件宿主自带 CLR，版本与运行时包保持一致。 -->
+    <KnownAppHostPack Update="Microsoft.NETCore.App" AppHostPackVersion="8.0.34" />
+    <FrameworkReference Update="Microsoft.NETCore.App;Microsoft.WindowsDesktop.App;Microsoft.WindowsDesktop.App.WPF;Microsoft.WindowsDesktop.App.WindowsForms" RuntimeFrameworkVersion="8.0.34" />
+    <!-- 保留仓库中的旧版控件源码，5.x 使用独立玻璃组件。 -->
+    <Compile Remove="Controls\CornerRadiusInsetConverter.cs;Controls\GlassPanel.cs" />
     <Using Include="System.IO" />
     <Using Include="System.Net.Http" />
     <Using Include="System.Text" />
     <Using Remove="System.Drawing" />
     <Using Remove="System.Windows.Forms" />
+    <PackageReference Include="LiquidGlassEngineering.Wpf" Version="1.0.2" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
     <!-- 网关的结果页是 GBK/GB2312，.NET 默认只带 UTF-8，不注册代码页会直接抛异常 -->
     <PackageReference Include="System.Text.Encoding.CodePages" Version="8.0.0" />
     <Resource Include="Assets\suda-logo.png" />
     <Resource Include="Assets\grain.png" />
-    <Resource Include="Assets\backdrop-light.jpg" />
-    <Resource Include="Assets\backdrop-dark.jpg" />
+    <Resource Include="Assets\Campuses.png" />
+    <Resource Include="Assets\Foregrounds.png" />
+    <EmbeddedResource Include="Notices/*" />
   </ItemGroup>
 </Project>

@@ -5,9 +5,7 @@ using System.Windows.Interop;
 namespace SudaLink;
 
 /// <summary>
-/// 窗口外观：圆角、光边、投影全部由应用自己在分层窗口上画。
-/// 这里只负责拦住系统想叠上来的那一笔：Win11 会给每个窗口描一圈 1px 边框，
-/// 落在透明留白上就像“应用外面还套了个方框”。
+/// 圆角交给 WindowChrome，Win11 上隐藏系统额外绘制的窗口边线。
 /// </summary>
 internal static class WindowFx
 {

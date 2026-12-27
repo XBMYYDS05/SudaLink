@@ -106,7 +106,7 @@ public partial class App : Application
         Program.StartupCompleted = true;
         AppLog.Write($"界面就绪（{(background ? "后台启动" : "前台启动")}）");
 
-        // 开发用：--render=<目录> 把三个页面渲染成 PNG 后退出（截图 / 文档用）
+        // 开发用：--render=<目录> 把四个页面渲染成 PNG 后退出（截图 / 文档用）
         // 可选 --render-wait=<秒>：先跑一段时间再渲染，用来观察实际运行后的日志与状态
         var renderDir = e.Args.FirstOrDefault(a =>
             a.StartsWith("--render=", StringComparison.OrdinalIgnoreCase))?[9..];
